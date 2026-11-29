@@ -99,9 +99,38 @@ async function interactiveFlows(dir) {
   await until(()=>doc.getText().includes('Pasted words.'),'Normal paste did not insert text');
   assert.equal(doc.getText(),'Before Pasted words.after.\n');
   await vscode.commands.executeCommand('undo');assert.equal(doc.getText(),'Before after.\n');
-  // Choosing a paste option (the button, or editor.action.pasteAs with a kind) did not
-  // apply our option in CI on 1.100 or stable; it stays on the manual checklist (#2).
   console.log('PASS: normal paste stays plain');
+
+  // Choosing a paste option without the mouse (#30). The kind is the one a keybinding uses.
+  const wrapped='Before \n%[&AI: ChatGPT]\nPasted words.%\n%[/&AI: ChatGPT]\nafter.\n',kind='authorship.ai-chatgpt';
+  const backToPlain=async()=>{
+   for (let i=0;i<5 && doc.getText()!=='Before after.\n';i++) await vscode.commands.executeCommand('undo');
+   assert.equal(doc.getText(),'Before after.\n');
+  };
+  // 1. The editor.pasteAs.preferences setting makes a normal paste apply the option.
+  const editorConfig=vscode.workspace.getConfiguration('editor');
+  await editorConfig.update('pasteAs.preferences',[kind],vscode.ConfigurationTarget.Global);
+  try {
+   editor.selection=new vscode.Selection(0,7,0,7);
+   await vscode.commands.executeCommand('editor.action.clipboardPasteAction');
+   await until(()=>doc.getText()!=='Before after.\n','Paste with a preferred kind did not change the document');
+   assert.equal(doc.getText(),wrapped);
+  } finally {
+   await editorConfig.update('pasteAs.preferences',undefined,vscode.ConfigurationTarget.Global);
+  }
+  await backToPlain();
+  console.log('PASS: a preferred paste kind applies the paste option for an author');
+  // 2. editor.action.pasteAs with the kind. VS Code 1.100 drops the requested kind before
+  // the paste arrives (fixed in 1.101), so the step needs 1.101 or later.
+  const [major,minor]=vscode.version.split('.').map(Number);
+  if (major>1 || minor>=101) {
+   editor.selection=new vscode.Selection(0,7,0,7);
+   await vscode.commands.executeCommand('editor.action.pasteAs',{kind});
+   await until(()=>doc.getText()!=='Before after.\n','editor.action.pasteAs with an author kind did not change the document');
+   assert.equal(doc.getText(),wrapped);
+   await backToPlain();
+   console.log('PASS: editor.action.pasteAs with an author kind applies the paste option');
+  } else console.log('SKIP: editor.action.pasteAs with a kind needs VS Code 1.101 or later; this is '+vscode.version);
 
   // Explicit paste (Paste as…, ⌘⌥V): author, owner, cancel.
   ({doc,editor}=await open(dir,'explicit.tex','Start end.\n'));

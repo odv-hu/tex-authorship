@@ -54,8 +54,8 @@ version-aligned tagged commit produces both inspected artifacts reproducibly.
 
 The suite covers unmark/undo/redo, stale diagnostics, review removal, colour
 providers, theme/highlighting smoke checks, and with injected picker answers explicit
-paste, marking, cancellation and the bibliography picker. Choosing a paste option after
-a normal paste and visual assertions remain manual.
+paste, marking, cancellation and the bibliography picker, and choosing a paste option by
+its kind. The paste-options button and visual assertions remain manual.
 
 - Run tests in an actual extension host, for example with `@vscode/test-electron`.
 - Exercise normal paste options, explicit paste, marking/unmarking, bibliography
