@@ -66,7 +66,8 @@ floats and full-width-summary counts. Review progress counts must reconcile with
 AI-origin words, keep a nested passage in its own state, and appear only with review
 metadata or the explicit `\AuthorshipReviewProgress` command. After only two runs the
 summary table must already show the final counts, so first-run placeholders stay out
-of the counts. Comparisons stay within the same citation mode:
+of the counts. Localised labels must replace every English label without changing the
+counts. Comparisons stay within the same citation mode:
 bold citation styling may legitimately change wrapping. These are semantic and
 geometry checks, not pixel-perfect visual snapshots or a journal word-count audit.
 Source-metadata coverage, more document classes and full-width layout assertions

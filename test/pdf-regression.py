@@ -91,4 +91,19 @@ two=run('two-runs',nocite,runs=2)
 table={m[0]:(int(m[1]),int(m[2])) for m in re.findall(r'^(Example Owner|ChatGPT|Total) ([\d,]+) [\d.]+ ?% ([\d,]+) [\d.]+ ?%$',pdf_text('two-runs').replace('AI: ChatGPT','ChatGPT'),re.M)}
 final={('Example Owner' if k=='Mine' else k.split(': ',1)[1]):(int(c),int(w)) for k,c,w in (re.match(r'^(.*)=(\d+),(\d+)$',e).groups() for e in two[0][-1].split('|'))}
 assert table and all(table[k]==v for k,v in final.items()),(table,final)
-print('Two runs give the final summary table; all PDF checks passed.')
+print('Two runs give the final summary table.',flush=True)
+# Localised labels (#14, ADR-0022): every label can be set, the counts stay the same,
+# and an unknown key only warns.
+HU={'author':'Szerző','characters':'Karakterek','words':'Szavak','total':'Összesen',
+ 'progress':'MI-ellenőrzés','unreviewed':'Ellenőrizetlen','reviewed':'Ellenőrzött',
+ 'revised':'Átdolgozott','changed':'Ellenőrzés óta változott','aitotal':'MI-eredetű összesen',
+ 'legend':'Ellenőrzők','legendreviewed':'Ellenőrizte','legendrevised':'Átdolgozta',
+ 'legendchanged':'Változott, ellenőrizte'}
+labels=''.join(r'\AuthorshipLabel{%s}{%s}'%kv+'\n' for kv in HU.items())+r'\AuthorshipLabel{nosuchlabel}{x}'+'\n'
+hu=run('labels',source.replace(r'\begin{document}',labels+r'\begin{document}'))
+assert hu[0]==run('labels-en',source)[0]
+assert "Unknown summary label 'nosuchlabel'" in hu[2].replace('\n','')
+t=pdf_text('labels')
+assert all(v in t for v in HU.values()),[v for v in HU.values() if v not in t]
+assert not any(w in t for w in ['Characters','Total','Unreviewed','AI review legend']),t
+print('Localised labels replace every English label; counts unchanged; all PDF checks passed.')
