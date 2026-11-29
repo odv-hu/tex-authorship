@@ -14,6 +14,10 @@ Versions before 0.1.20 are listed on the
 - `\textcolor` text inside a marked passage keeps its colour when it breaks across
   lines or pages. Before, the second line could come out in the passage colour, and
   `\textcolor` at the very start of a passage was overridden on its first line too.
+- A keyboard shortcut that runs VS Code's `editor.action.pasteAs` with the kind of an
+  authorship paste option, such as `authorship.ai-claude`, now pastes as that author.
+  Before, VS Code reported that no paste edit of that kind existed. This needs
+  VS Code 1.101 or later.
 
 ## [0.1.23] - 2026-11-08
 
