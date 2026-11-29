@@ -10,6 +10,7 @@ const V = require('./reviews');
 const S = require('./strip');
 const Submission = require('./submission');
 const History = require('./history');
+const P = require('./pastekinds');
 
 /** @typedef {{label: string, kind: import('./markers').AuthorKind, color: string, key: string}} Author */
 
@@ -272,6 +273,7 @@ function refreshAll() {
   // drop tints for colours nobody uses any more (e.g. after picking a new colour)
   for (const [id, d] of authorDecorations) if (!used.has(d)) { d.dispose(); authorDecorations.delete(id); }
   updateStatus(vscode.window.activeTextEditor);
+  registerPasteProvider();
 }
 
 function scheduleRefresh() {
@@ -599,7 +601,8 @@ async function cmdBuildDraft() {
 
 // ---------- paste options ----------
 
-const PASTE_KIND = vscode.DocumentDropOrPasteEditKind.Empty.append('authorship');
+/** @param {string} kind  dotted kind from pastekinds.js */
+function pasteKind(kind) { return vscode.DocumentDropOrPasteEditKind.Empty.append(...kind.split('.')); }
 
 /** @type {vscode.DocumentPasteEditProvider} */
 const pasteProvider = {
@@ -615,18 +618,48 @@ const pasteProvider = {
 
     // Plain paste stays first, so nothing changes unless you pick another option.
     const owner = ownerFor(doc);
-    const mine = new vscode.DocumentPasteEdit(text, owner === 'Mine' ? 'Paste as mine' : `Paste as ${owner}`, PASTE_KIND.append('mine'));
+    const mine = new vscode.DocumentPasteEdit(text, owner === 'Mine' ? 'Paste as mine' : `Paste as ${owner}`, pasteKind(P.MINE));
     mine.yieldTo = [vscode.DocumentDropOrPasteEditKind.Text];
     const edits = [mine];
     for (const a of authorChoices(doc)) {
-      const slug = a.key.replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '').toLowerCase() || 'author';
-      const e = new vscode.DocumentPasteEdit(wrappedFor(doc, range, text, a.key), `Paste as ${a.label}`, PASTE_KIND.append(slug));
-      e.yieldTo = [vscode.DocumentDropOrPasteEditKind.Text, PASTE_KIND.append('mine')];
+      const e = new vscode.DocumentPasteEdit(wrappedFor(doc, range, text, a.key), `Paste as ${a.label}`, pasteKind(P.forAuthor(a.key)));
+      e.yieldTo = [vscode.DocumentDropOrPasteEditKind.Text, pasteKind(P.MINE)];
       edits.push(e);
     }
     return edits;
   },
 };
+
+/** @type {vscode.Disposable | undefined} */
+let pasteRegistration;
+let pasteRegistered = '';
+
+/**
+ * Register the paste provider with every kind it can return now: the owner's and one per
+ * author in the settings and in the visible documents. VS Code skips a provider that did
+ * not declare the kind a keybinding asks for (#30), so the registration follows the authors.
+ */
+function registerPasteProvider() {
+  const keys = configuredAuthors().map(a => a.key);
+  for (const ed of vscode.window.visibleTextEditors) {
+    if (isTex(ed.document)) for (const b of M.parseDocument(docLines(ed.document)).blocks) keys.push(b.key);
+  }
+  const kinds = P.declared(keys), langs = languages();
+  const signature = JSON.stringify([langs, kinds]);
+  if (signature === pasteRegistered) return;
+  if (pasteRegistration) pasteRegistration.dispose();
+  pasteRegistered = signature;
+  pasteRegistration = vscode.languages.registerDocumentPasteEditProvider(langs.map(language => ({ language })), pasteProvider, {
+    providedPasteEditKinds: kinds.map(pasteKind),
+    pasteMimeTypes: ['text/plain'],
+  });
+}
+
+function disposePasteProvider() {
+  if (pasteRegistration) pasteRegistration.dispose();
+  pasteRegistration = undefined;
+  pasteRegistered = '';
+}
 
 // ---------- colour picker for \AuthorshipColor ----------
 
@@ -664,10 +697,7 @@ function activate(context) {
   context.subscriptions.push(
     diagnostics,
     statusItem,
-    vscode.languages.registerDocumentPasteEditProvider(selector, pasteProvider, {
-      providedPasteEditKinds: [PASTE_KIND],
-      pasteMimeTypes: ['text/plain'],
-    }),
+    { dispose: disposePasteProvider },
     vscode.languages.registerColorProvider(selector, colorProvider),
     // Menu aliases delegate to native clipboard handling, including paste providers.
     vscode.commands.registerCommand('texAuthorship.clipboardCut', () => vscode.commands.executeCommand('editor.action.clipboardCutAction')),

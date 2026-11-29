@@ -24,6 +24,10 @@ Versions before 0.1.20 are listed on the
 - Unmark, review and *Associate Source* refuse marker-like lines inside a verbatim-like
   environment, which are text there, and document cleanup leaves them in place.
 - Pasting as an author at a cursor on a line that has a `\url` or `\verb` elsewhere works.
+- A keyboard shortcut that runs VS Code's `editor.action.pasteAs` with the kind of an
+  authorship paste option, such as `authorship.ai-claude`, now pastes as that author.
+  Before, VS Code reported that no paste edit of that kind existed. This needs
+  VS Code 1.101 or later.
 
 ## [0.1.23] - 2026-11-08
 
