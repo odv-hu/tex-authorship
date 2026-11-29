@@ -71,6 +71,8 @@ Run *Authorship: Copy LaTeX Package into This Project* to include the two files 
 A small paste-options button appears next to the pasted text: click it, or press ⌘. (Ctrl+. on Windows/Linux), and choose *Paste as AI: Claude*, *Paste as Reference* and so on.
 If you ignore it, the paste stays plain and counts as yours.
 To choose before pasting, use **⌘⌥V** (Ctrl+Alt+V) or right-click → *Paste as…*.
+For a shortcut that always pastes as one author, bind VS Code's `editor.action.pasteAs` with that option's kind, for example `"args": {"kind": "authorship.ai-claude"}` (VS Code 1.101 or later).
+The kind is `authorship.` followed by the author's name in lower case, with hyphens for spaces and punctuation.
 
 In LaTeX editors, clipboard shortcuts and authorship commands appear at the top of
 the right-click menu. VS Code retains its original Cut/Copy/Paste entries farther
