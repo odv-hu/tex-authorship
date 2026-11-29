@@ -10,6 +10,7 @@ const V = require('./reviews');
 const S = require('./strip');
 const Submission = require('./submission');
 const History = require('./history');
+const P = require('./pastekinds');
 
 /** @typedef {{label: string, kind: import('./markers').AuthorKind, color: string, key: string}} Author */
 
@@ -272,6 +273,7 @@ function refreshAll() {
   // drop tints for colours nobody uses any more (e.g. after picking a new colour)
   for (const [id, d] of authorDecorations) if (!used.has(d)) { d.dispose(); authorDecorations.delete(id); }
   updateStatus(vscode.window.activeTextEditor);
+  registerPasteProvider();
 }
 
 function scheduleRefresh() {
@@ -315,12 +317,18 @@ function wrappedFor(/** @type {vscode.TextDocument} */ doc, /** @type {vscode.Ra
   return M.wrapText(before, after, normalizeEol(text, eol), key, eol);
 }
 
-function verbatimGuard(/** @type {vscode.TextDocument} */ doc, /** @type {number} */ line) {
-  if (M.insideVerbatim(docLines(doc), line)) {
-    vscode.window.showWarningMessage('Authorship: this spot is inside a verbatim-like environment, where % is not a comment. Markers can\'t go here.');
-    return true;
-  }
-  return false;
+/** Verbatim-like environments the user lists in addition to the detected ones. */
+function verbatimExtra() {
+  const extra = cfg().get('verbatimEnvironments');
+  return Array.isArray(extra) ? extra.filter(e => typeof e === 'string') : [];
+}
+
+/** Refuse commands on a passage whose marker lines are verbatim text, not markers. */
+function verbatimBlockGuard(/** @type {string[]} */ lines, /** @type {{openLine: number}} */ block) {
+  const env = M.verbatimLines(lines.slice(0, block.openLine + 1), verbatimExtra())[block.openLine];
+  if (!env) return false;
+  vscode.window.showWarningMessage(`Authorship: this passage is inside the ${env} environment, where its marker lines are text, not markers. Edit them by hand.`);
+  return true;
 }
 
 // ---------- commands ----------
@@ -336,15 +344,8 @@ function currentDocument(/** @type {vscode.TextEditor} */ editor, /** @type {num
 
 /** @param {vscode.TextDocument} doc @param {vscode.Range} range */
 function safeRange(doc, range) {
-  const lines = docLines(doc);
-  const end = range.end.character === 0 && range.end.line > range.start.line ? range.end.line - 1 : range.end.line;
-  for (let i = range.start.line; i <= end; i++) {
-    if (verbatimGuard(doc, i)) return false;
-    if (M.parseMarkerLine(lines[i]) || M.isSourceComment(lines[i]) || V.isReview(lines[i]) || /\\(?:begin|end)\{(?:verbatim|Verbatim|lstlisting|minted|comment|alltt|filecontents)\*?\}/.test(lines[i]) || /\\(?:verb\*?|url)\b/.test(lines[i])) {
-      vscode.window.showWarningMessage('Authorship: select passage text without marker lines or verbatim commands.');
-      return false;
-    }
-  }
+  const problem = M.markerRangeProblem(docLines(doc), range.start, range.end, verbatimExtra());
+  if (problem) { vscode.window.showWarningMessage('Authorship: ' + problem); return false; }
   return true;
 }
 
@@ -391,13 +392,14 @@ async function cmdStripAuthorship() {
   if (!editor || !isTex(editor.document)) return;
   const doc = editor.document, original = doc.getText(), version = doc.version;
   try {
-    let clean = S.stripAuthorship(original);
+    const extra = verbatimExtra();
+    let clean = S.stripAuthorship(original, '', extra);
     if (clean === original) {
       vscode.window.showInformationMessage('Authorship: no removable syntax found in this document.'); return;
     }
     // Fragments have no document end and no document-wide table of their own.
     let main = false;
-    try { S.stripAuthorship(clean, '% count location\n'); main = true; }
+    try { S.stripAuthorship(clean, '% count location\n', extra); main = true; }
     catch (error) {
       if (!(error instanceof Error) || !error.message.startsWith('No document end found')) throw error;
     }
@@ -414,7 +416,7 @@ async function cmdStripAuthorship() {
         if (!chosen?.length || !currentDocument(editor,version)) return;
         aux = await vscode.workspace.fs.readFile(chosen[0]);
       }
-      clean = Submission.prepareSubmission(original,Buffer.from(aux).toString('utf8'));
+      clean = Submission.prepareSubmission(original,Buffer.from(aux).toString('utf8'),extra);
     }
     if (!currentDocument(editor,version)) return;
     const applied = await editor.edit(eb => eb.replace(
@@ -469,6 +471,7 @@ async function cmdAssociateSource() {
   if (!block || block.kind !== 'reference' || block.closeLine < 0) {
     vscode.window.showInformationMessage('Authorship: place the cursor inside a closed reference passage first.'); return;
   }
+  if (verbatimBlockGuard(lines, block)) return;
   const line = block.openLine + 1, hasSource = M.isSourceComment(lines[line] || '');
   const source = await R.pickSource(doc, hasSource ? M.sourceKey(lines[line]) : null);
   if (source === undefined || !currentDocument(editor,version)) return;
@@ -488,6 +491,7 @@ async function cmdReview(status) {
   if (!block || block.kind!=='ai' || block.closeLine<0 || parsed.problems.some(p=>p.line>=block.openLine && p.line<=block.closeLine)) {
     vscode.window.showInformationMessage('Authorship: place the cursor inside a correctly closed AI passage.');return;
   }
+  if (verbatimBlockGuard(lines, block)) return;
   const line=block.openLine+1, hasReview=V.isReview(lines[line] || '');
   let replacement='';
   if (status!=='remove') {
@@ -510,10 +514,11 @@ async function cmdReview(status) {
 async function cmdUnmark() {
   const editor = vscode.window.activeTextEditor;
   if (!editor) return;
-  const doc = editor.document;
-  const parsed = M.parseDocument(docLines(doc));
+  const doc = editor.document, lines = docLines(doc);
+  const parsed = M.parseDocument(lines);
   const b = M.blockAt(parsed, editor.selection.active.line);
   if (!b) { vscode.window.showInformationMessage('Authorship: the cursor is not inside a marked passage.'); return; }
+  if (verbatimBlockGuard(lines, b)) return;
   const fullLine = (/** @type {number} */ i) =>
     i + 1 < doc.lineCount ? new vscode.Range(i, 0, i + 1, 0) : doc.lineAt(i).rangeIncludingLineBreak;
   await editor.edit(eb => {
@@ -596,7 +601,8 @@ async function cmdBuildDraft() {
 
 // ---------- paste options ----------
 
-const PASTE_KIND = vscode.DocumentDropOrPasteEditKind.Empty.append('authorship');
+/** @param {string} kind  dotted kind from pastekinds.js */
+function pasteKind(kind) { return vscode.DocumentDropOrPasteEditKind.Empty.append(...kind.split('.')); }
 
 /** @type {vscode.DocumentPasteEditProvider} */
 const pasteProvider = {
@@ -607,22 +613,53 @@ const pasteProvider = {
     const text = await item.asString();
     if (!text || token.isCancellationRequested) return;
     const range = ranges[0];
-    if (M.insideVerbatim(docLines(doc), range.start.line)) return;
+    // Same places as Paste as… and Mark Selection, but silent: plain paste still works.
+    if (M.markerRangeProblem(docLines(doc), range.start, range.end, verbatimExtra())) return;
 
     // Plain paste stays first, so nothing changes unless you pick another option.
     const owner = ownerFor(doc);
-    const mine = new vscode.DocumentPasteEdit(text, owner === 'Mine' ? 'Paste as mine' : `Paste as ${owner}`, PASTE_KIND.append('mine'));
+    const mine = new vscode.DocumentPasteEdit(text, owner === 'Mine' ? 'Paste as mine' : `Paste as ${owner}`, pasteKind(P.MINE));
     mine.yieldTo = [vscode.DocumentDropOrPasteEditKind.Text];
     const edits = [mine];
     for (const a of authorChoices(doc)) {
-      const slug = a.key.replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '').toLowerCase() || 'author';
-      const e = new vscode.DocumentPasteEdit(wrappedFor(doc, range, text, a.key), `Paste as ${a.label}`, PASTE_KIND.append(slug));
-      e.yieldTo = [vscode.DocumentDropOrPasteEditKind.Text, PASTE_KIND.append('mine')];
+      const e = new vscode.DocumentPasteEdit(wrappedFor(doc, range, text, a.key), `Paste as ${a.label}`, pasteKind(P.forAuthor(a.key)));
+      e.yieldTo = [vscode.DocumentDropOrPasteEditKind.Text, pasteKind(P.MINE)];
       edits.push(e);
     }
     return edits;
   },
 };
+
+/** @type {vscode.Disposable | undefined} */
+let pasteRegistration;
+let pasteRegistered = '';
+
+/**
+ * Register the paste provider with every kind it can return now: the owner's and one per
+ * author in the settings and in the visible documents. VS Code skips a provider that did
+ * not declare the kind a keybinding asks for (#30), so the registration follows the authors.
+ */
+function registerPasteProvider() {
+  const keys = configuredAuthors().map(a => a.key);
+  for (const ed of vscode.window.visibleTextEditors) {
+    if (isTex(ed.document)) for (const b of M.parseDocument(docLines(ed.document)).blocks) keys.push(b.key);
+  }
+  const kinds = P.declared(keys), langs = languages();
+  const signature = JSON.stringify([langs, kinds]);
+  if (signature === pasteRegistered) return;
+  if (pasteRegistration) pasteRegistration.dispose();
+  pasteRegistered = signature;
+  pasteRegistration = vscode.languages.registerDocumentPasteEditProvider(langs.map(language => ({ language })), pasteProvider, {
+    providedPasteEditKinds: kinds.map(pasteKind),
+    pasteMimeTypes: ['text/plain'],
+  });
+}
+
+function disposePasteProvider() {
+  if (pasteRegistration) pasteRegistration.dispose();
+  pasteRegistration = undefined;
+  pasteRegistered = '';
+}
 
 // ---------- colour picker for \AuthorshipColor ----------
 
@@ -660,10 +697,7 @@ function activate(context) {
   context.subscriptions.push(
     diagnostics,
     statusItem,
-    vscode.languages.registerDocumentPasteEditProvider(selector, pasteProvider, {
-      providedPasteEditKinds: [PASTE_KIND],
-      pasteMimeTypes: ['text/plain'],
-    }),
+    { dispose: disposePasteProvider },
     vscode.languages.registerColorProvider(selector, colorProvider),
     // Menu aliases delegate to native clipboard handling, including paste providers.
     vscode.commands.registerCommand('texAuthorship.clipboardCut', () => vscode.commands.executeCommand('editor.action.clipboardCutAction')),

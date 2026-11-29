@@ -9,6 +9,35 @@ Versions before 0.1.20 are listed on the
 
 ## [Unreleased]
 
+### Added
+
+- `\AuthorshipLabel{key}{text}` sets the labels of the summary table, the review
+  progress table and the review legend, for example `\AuthorshipLabel{total}{Összesen}`.
+  The defaults stay English.
+- Setting `texAuthorship.verbatimEnvironments` for verbatim-like environments defined
+  in a class or package, where markers can't go.
+
+### Fixed
+
+- The placeholder that `\AuthorshipSummary` and `\AuthorshipReviewProgress` print on
+  the first LuaLaTeX run no longer counts as your words, so the second run already
+  shows correct numbers instead of the third.
+- A keyboard shortcut that runs VS Code's `editor.action.pasteAs` with the kind of an
+  authorship paste option, such as `authorship.ai-claude`, now pastes as that author.
+  Before, VS Code reported that no paste edit of that kind existed. This needs
+  VS Code 1.101 or later.
+- `\textcolor` text inside a marked passage keeps its colour when it breaks across
+  lines or pages. Before, the second line could come out in the passage colour, and
+  `\textcolor` at the very start of a passage was overridden on its first line too.
+- Paste options, *Paste as…* and *Mark Selection* refuse the same places: inside
+  `\verb`, `\lstinline`, `\mintinline`, the URL of `\url` and `\href`, and verbatim-like
+  environments, including ones the document defines with `\newminted`,
+  `\lstnewenvironment`, `\DefineVerbatimEnvironment` or `\newtcblisting`. The paste
+  options no longer appear there.
+- Unmark, review and *Associate Source* refuse marker-like lines inside a verbatim-like
+  environment, which are text there, and document cleanup leaves them in place.
+- Pasting as an author at a cursor on a line that has a `\url` or `\verb` elsewhere works.
+
 ## [0.1.23] - 2026-11-08
 
 ### Added

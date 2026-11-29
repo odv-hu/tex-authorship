@@ -225,6 +225,8 @@ end
 
 local DISC = node.id("disc")
 local GLUE = node.id("glue")
+local WHATSIT = node.id("whatsit")
+local COLORSTACK = node.subtype("pdf_colorstack")
 local EXCLUDED = 0x7FFFFF00     -- attribute value for text left out of the counts (the summary itself)
 
 local stats = {}                -- key ("Mine" or author key) -> {chars, words}
@@ -331,7 +333,56 @@ local function review_bars(line)
   end
 end
 
-local function process(head)
+-- Colour stack 0 is shared with explicit colour (\textcolor, \color), which arrives
+-- as push and pop whatsits. Stack operations are last in, first out, so a passage
+-- colour closed at the end of a line while explicit colour opened after it is still
+-- open would pop the explicit colour instead, and the next line would lose it (#5).
+-- `colour_stack` mirrors stack 0 across lines and pages: entries are
+-- {ours = true} or {data = "...", explicit = true|false}. A push met inside a line of
+-- text is explicit colour; pushes in vertical lists (the output routine's normal
+-- colour around the page body) are not. Passage colour is not pushed while explicit
+-- colour is on top, so explicit colour keeps winning on every line.
+local colour_stack = {}
+
+local function colour_op(n)
+  if n.id ~= WHATSIT or n.subtype ~= COLORSTACK or n.stack ~= 0 then return nil end
+  return n.command          -- 0 set, 1 push, 2 pop, 3 current
+end
+
+local function explicit_on_top()
+  local top = colour_stack[#colour_stack]
+  return top and top.explicit
+end
+
+local function push_ours(head, before, c)
+  colour_stack[#colour_stack + 1] = { ours = true }
+  return node.insert_before(head, before, push(c))
+end
+
+-- Close the passage colour. Entries pushed after it are popped with it and pushed
+-- again, so they survive with the same colour.
+local function pop_ours(head, before, at_end)
+  local k = #colour_stack
+  while k > 0 and not colour_stack[k].ours do k = k - 1 end
+  local function put(n)
+    if at_end then node.insert_after(head, node.tail(head), n)
+    else head = node.insert_before(head, before, n) end
+  end
+  if k == 0 then put(pop()); return head end   -- not mirrored: behave as before
+  local above = {}
+  for j = k + 1, #colour_stack do above[#above + 1] = colour_stack[j] end
+  for _ = k, #colour_stack do put(pop()) end
+  for j = #colour_stack, k, -1 do colour_stack[j] = nil end
+  for _, e in ipairs(above) do
+    local n = node.new("whatsit", "pdf_colorstack")
+    n.stack, n.command, n.data = 0, 1, e.data
+    put(n)
+    colour_stack[#colour_stack + 1] = e
+  end
+  return head
+end
+
+local function process(head, horizontal)
   local current = nil
   local last_content = nil      -- id of the last glyph/disc/box/rule, to spot lines ending in a hyphen
   local n = head
@@ -340,27 +391,37 @@ local function process(head)
     if id == GLYPH or id == RULE then
       local key, c = colour_for(n)
       if id == RULE then end_word() end
-      if key ~= current then
-        if current then head = node.insert_before(head, n, pop()) end
-        if key then head = node.insert_before(head, n, push(c)) end
+      if key ~= current and not (current == nil and explicit_on_top()) then
+        if current then head = pop_ours(head, n) end
+        if key and not explicit_on_top() then head = push_ours(head, n, c) else key = nil end
         current = key
       end
       last_content = id
     elseif id == GLUE then
       end_word()
+    elseif id == WHATSIT then
+      local op = colour_op(n)
+      if op == 1 then
+        colour_stack[#colour_stack + 1] = { data = n.data, explicit = horizontal or false }
+      elseif op == 2 then
+        if current then head = pop_ours(head, n); current = nil end
+        colour_stack[#colour_stack] = nil
+      elseif op == 0 and #colour_stack > 0 and not colour_stack[#colour_stack].ours then
+        colour_stack[#colour_stack].data = n.data
+      end
     elseif id == DISC then
       carry_counted = word_counted
       last_content = id
     elseif id == HLIST or id == VLIST then
-      if current then head = node.insert_before(head, n, pop()); current = nil end
+      if current then head = pop_ours(head, n); current = nil end
       if carry then in_word, word_counted, carry = true, carry_counted, false else end_word() end
-      if n.head then n.head = process(n.head) end
+      if n.head then n.head = process(n.head, id == HLIST) end
       if id == HLIST and n.subtype == 1 and n.head then review_bars(n) end
       last_content = id
     end
     n = n.next
   end
-  if current then node.insert_after(head, node.tail(head), pop()) end
+  if current then head = pop_ours(head, nil, true) end
   if last_content == DISC then carry = true end
   return head
 end
@@ -440,6 +501,16 @@ local function pct(n, total)
   return string.format("%.1f\\,\\%%", 100 * n / total)
 end
 
+-- Placeholders printed on the first run stay out of the counts like the tables they stand
+-- for, so the second run already shows correct numbers (#23).
+local function excluded(text)
+  return "\\begingroup\\attribute" .. attr .. "=" .. EXCLUDED .. "\\relax " .. text .. "\\endgroup"
+end
+
+-- Summary labels are TeX macros set by \\AuthorshipLabel (ADR-0022), so accents and
+-- TeX markup work in them. The defaults in authorship.sty are the English labels.
+local function label(key) return "\\csname authorship@label@" .. key .. "\\endcsname" end
+
 function M.typeset_review_legend()
   local seen, rows = {}, {}
   for _,r in ipairs(review_records) do
@@ -447,13 +518,13 @@ function M.typeset_review_legend()
     if r.used and not seen[key] then seen[key] = true; rows[#rows+1] = r end
   end
   if #rows == 0 then return end
-  tex.sprint("\\par\\begingroup\\attribute" .. attr .. "=" .. EXCLUDED .. "\\relax\\small\\medskip\\noindent AI review legend (origin unchanged):\\par")
+  tex.sprint("\\par\\begingroup\\attribute" .. attr .. "=" .. EXCLUDED .. "\\relax\\small\\medskip\\noindent " .. label("legend") .. ":\\par")
   for _,r in ipairs(rows) do
     local c = {}
     for h in r.color:gmatch("%x%x") do c[#c+1] = string.format("%.3f",tonumber(h,16)/255) end
     tex.sprint("\\noindent\\AuthorshipSwatchBox{\\AuthorshipBand{1}{" .. table.concat(c," ") .. "}}\\enspace ")
-    local label = r.stale and "Changed since review (short bar): " or r.status == "revised" and "Revised (double bar): " or "Reviewed (single bar): "
-    tex.sprint(-2,label .. r.by)
+    tex.sprint(label(r.stale and "legendchanged" or r.status == "revised" and "legendrevised" or "legendreviewed") .. ": ")
+    tex.sprint(-2, r.by)
     tex.sprint("\\par")
   end
   tex.sprint("\\endgroup")
@@ -462,16 +533,12 @@ end
 -- Review progress of AI-origin words from the previous run (ADR-0021). The summary
 -- appends it only when that run met review metadata, so documents without reviews keep
 -- their output; \AuthorshipReviewProgress asks for it explicitly.
-local REVIEW_LABELS = {
-  unreviewed = "Unreviewed",
-  reviewed   = "Reviewed, unchanged since review",
-  revised    = "Revised, unchanged since review",
-  changed    = "Changed since review",
-}
 function M.typeset_review_progress(full_width, explicit)
   local prev = M.previous_review
   if not prev or prev == "" then
-    if explicit then tex.sprint("\\textit{(AI review progress appears after the next LuaLaTeX run.)}") end
+    if explicit then
+      tex.sprint(excluded("\\textit{(AI review progress appears after the next LuaLaTeX run.)}"))
+    end
     return
   end
   local v = {}
@@ -489,19 +556,19 @@ function M.typeset_review_progress(full_width, explicit)
   else
     tex.sprint("\\begin{tabular}{@{}l@{\\hspace{1.5em}}rr@{}}")
   end
-  tex.sprint("AI review progress (typeset words)&Words&\\%\\\\\\hline")
+  tex.sprint(label("progress") .. "&" .. label("words") .. "&\\%\\\\\\hline")
   for _, state in ipairs(REVIEW_STATES) do
     local n = v[state] or 0
-    tex.sprint(string.format("%s&%s&%s\\\\", REVIEW_LABELS[state], group_digits(n), pct(n, total)))
+    tex.sprint(string.format("%s&%s&%s\\\\", label(state), group_digits(n), pct(n, total)))
   end
-  tex.sprint(string.format("\\hline AI-origin total&\\textbf{%s}&%s\\\\", group_digits(total), pct(total, total)))
+  tex.sprint(string.format("\\hline %s&\\textbf{%s}&%s\\\\", label("aitotal"), group_digits(total), pct(total, total)))
   tex.sprint((full_width and "\\end{tabular*}" or "\\end{tabular}") .. "\\par\\endgroup")
 end
 
 function M.typeset_summary(full_width)
   local prev = M.previous
   if not prev or prev == "" then
-    tex.sprint("\\textit{(Authorship summary appears after the next LuaLaTeX run.)}")
+    tex.sprint(excluded("\\textit{(Authorship summary appears after the next LuaLaTeX run.)}"))
     return
   end
   local rows, tc, tw, have_words = {}, 0, 0, true
@@ -524,7 +591,8 @@ function M.typeset_summary(full_width)
   else
     tex.sprint("\\begin{tabular}{@{}l@{\\hspace{0.5em}}l@{\\hspace{1.5em}}rr@{\\hspace{1.5em}}rr@{}}")
   end
-  tex.sprint("\\multicolumn{2}{@{}l@{\\hspace{1.5em}}}{Author}&Characters&\\%&Words&\\%\\\\\\hline")
+  tex.sprint("\\multicolumn{2}{@{}l@{\\hspace{1.5em}}}{" .. label("author") .. "}&" .. label("characters") ..
+    "&\\%&" .. label("words") .. "&\\%\\\\\\hline")
   for _, r in ipairs(rows) do
     tex.sprint(swatch(r.key) .. "&")
     if r.key == "Mine" then
@@ -534,7 +602,7 @@ function M.typeset_summary(full_width)
     end
     tex.sprint(string.format("&%s&%s&%s&%s\\\\", group_digits(r.c), pct(r.c, tc), words(r.w), wpct(r.w)))
   end
-  tex.sprint(string.format("\\hline&Total&\\textbf{%s}&%s&\\textbf{%s}&%s\\\\", group_digits(tc), pct(tc, tc), words(tw), wpct(tw)))
+  tex.sprint(string.format("\\hline&%s&\\textbf{%s}&%s&\\textbf{%s}&%s\\\\", label("total"), group_digits(tc), pct(tc, tc), words(tw), wpct(tw)))
   tex.sprint((full_width and "\\end{tabular*}" or "\\end{tabular}") .. "\\endgroup")
   M.typeset_review_progress(full_width, false)
   M.typeset_review_legend()

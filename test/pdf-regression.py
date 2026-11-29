@@ -26,9 +26,9 @@ sys.excepthook=previews_on_failure
 env=os.environ.copy();cache=out/'tex-cache';cache.mkdir()
 env.update(TEXMFCACHE=str(cache),TEXMFVAR=str(cache))
 source=(root/'test/reviews.tex').read_text()
-def run(name,text,engine='lualatex'):
+def run(name,text,engine='lualatex',runs=3):
  (out/(name+'.tex')).write_text(text)
- for _ in range(3):
+ for _ in range(runs):
   p=subprocess.run([engine,'-interaction=nonstopmode','-halt-on-error',name+'.tex'],cwd=out,env=env,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,timeout=120)
   (out/(name+'-build.txt')).write_bytes(p.stdout)
   if p.returncode:raise RuntimeError(p.stdout.decode()[-4000:])
@@ -94,6 +94,47 @@ full=run('fullwidth',source.replace(r'\AuthorshipSummary',r'\AuthorshipSummaryFu
 assert 'AI review progress (typeset words)' in pdf_text('fullwidth')
 assert full[0]==run('fullwidth-plain', '\n'.join(l for l in source.replace(r'\AuthorshipSummary',r'\AuthorshipSummaryFullWidth').split('\n') if not l.startswith('% authorship-review:')))[0]
 print('Full-width summary counts match.',flush=True)
+# First-run placeholders stay out of the counts (#23): after two runs the table already shows
+# the counts of the second run. Without citations, so no unresolved [?] changes the words.
+nocite=source.replace(r'\cite{x}','')
+two=run('two-runs',nocite,runs=2)
+table={m[0]:(int(m[1]),int(m[2])) for m in re.findall(r'^(Example Owner|ChatGPT|Total) ([\d,]+) [\d.]+ ?% ([\d,]+) [\d.]+ ?%$',pdf_text('two-runs').replace('AI: ChatGPT','ChatGPT'),re.M)}
+final={('Example Owner' if k=='Mine' else k.split(': ',1)[1]):(int(c),int(w)) for k,c,w in (re.match(r'^(.*)=(\d+),(\d+)$',e).groups() for e in two[0][-1].split('|'))}
+assert table and all(table[k]==v for k,v in final.items()),(table,final)
+print('Two runs give the final summary table.',flush=True)
+# Localised labels (#14, ADR-0022): every label can be set, the counts stay the same,
+# and an unknown key only warns.
+HU={'author':'Szerző','characters':'Karakterek','words':'Szavak','total':'Összesen',
+ 'progress':'MI-ellenőrzés','unreviewed':'Ellenőrizetlen','reviewed':'Ellenőrzött',
+ 'revised':'Átdolgozott','changed':'Ellenőrzés óta változott','aitotal':'MI-eredetű összesen',
+ 'legend':'Ellenőrzők','legendreviewed':'Ellenőrizte','legendrevised':'Átdolgozta',
+ 'legendchanged':'Változott, ellenőrizte'}
+labels=''.join(r'\AuthorshipLabel{%s}{%s}'%kv+'\n' for kv in HU.items())+r'\AuthorshipLabel{nosuchlabel}{x}'+'\n'
+hu=run('labels',source.replace(r'\begin{document}',labels+r'\begin{document}'))
+assert hu[0]==run('labels-en',source)[0]
+assert "Unknown summary label 'nosuchlabel'" in hu[2].replace('\n','')
+t=pdf_text('labels')
+assert all(v in t for v in HU.values()),[v for v in HU.values() if v not in t]
+assert not any(w in t for w in ['Characters','Total','Unreviewed','AI review legend']),t
+print('Localised labels replace every English label; counts unchanged.',flush=True)
+# Explicit colour inside a passage keeps its colour on every line and across a page
+# break (#5), in solid and gradient mode; the passage colour comes back after it.
+blue=' '.join('blue%d'%i for i in range(700));red=' '.join('red%d'%i for i in range(40))
+for opt in ['','gradient']:
+ fixture=(r'\documentclass{article}\usepackage{xcolor}\usepackage[%s]{authorship}\sloppy\begin{document}'%opt+'\n%[&AI: Claude]\n'
+  +r'Passage text before. \textcolor{blue}{'+blue+'} Passage text after.\n\n'+r'\textcolor[rgb]{1,0,0}{'+red+'} Passage again.\n%[/&AI: Claude]\nOwner text.\n'+r'\end{document}')
+ run('textcolor-'+(opt or 'solid'),fixture)
+ with pdfplumber.open(out/('textcolor-'+(opt or 'solid')+'.pdf')) as pdf:
+  assert len(pdf.pages)>1
+  # colours of the glyphs of each word (a gradient gives one word several colours)
+  words=[(w['text'],{tuple(c['non_stroking_color']) for c in page.chars if w['x0']-0.01<=c['x0']<w['x1'] and abs(c['top']-w['top'])<1})
+   for page in pdf.pages for w in page.extract_words(x_tolerance=1)]
+ colour=lambda prefix:set().union(*[c for t,c in words if t.startswith(prefix)])
+ assert colour('blue')=={(0,0,1)} and colour('red')=={(1,0,0)},(opt,colour('blue'),colour('red'))
+ passage=colour('Passage')|colour('before')|colour('after')|colour('again')
+ assert passage and all(c not in [(0,),(0,0,1),(1,0,0)] for c in passage),(opt,passage)
+ assert colour('Owner')=={(0,)},(opt,colour('Owner'))
+print('Explicit colour survives line and page breaks; passage colour resumes after it.',flush=True)
 
 # Reviewer bars and legend colours (#4): the bars sit in the left margin in the reviewer's
 # colour, single for reviewed, double for revised, short when changed since review, none on
@@ -161,5 +202,4 @@ for cls,opts in [('article','twocolumn'),('elsarticle','preprint'),('report','tw
   x0,x1=min(c['x0'] for c in header[0]),max(c['x1'] for c in header[0])
   assert abs((x1-x0)-width)<1,(name,x0,x1,width)
   if opts=='twocolumn': assert i>0 and abs(x0-left_margin(name))<0.5,(name,i,x0)   # fresh page, full width from the left margin
-print('Two-column article, elsarticle and two-sided report: geometry, counts and full-width summary width.')
-print('All PDF checks passed.')
+print('Two-column article, elsarticle and two-sided report: geometry, counts and full-width summary width; all PDF checks passed.')

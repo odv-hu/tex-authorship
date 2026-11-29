@@ -61,7 +61,8 @@ Run *Authorship: Copy LaTeX Package into This Project* to include the two files 
 ```latex
 \IfFileExists{authorship.sty}{\usepackage{authorship}}{%
   \providecommand\AuthorshipOwner[1]{}\providecommand\AuthorshipColor[2]{}%
-  \providecommand\AuthorshipGradient[2]{}\providecommand\AuthorshipSummary{}}
+  \providecommand\AuthorshipGradient[2]{}\providecommand\AuthorshipSummary{}%
+  \providecommand\AuthorshipLabel[2]{}}
 ```
 
 ## Use
@@ -70,6 +71,8 @@ Run *Authorship: Copy LaTeX Package into This Project* to include the two files 
 A small paste-options button appears next to the pasted text: click it, or press ⌘. (Ctrl+. on Windows/Linux), and choose *Paste as AI: Claude*, *Paste as Reference* and so on.
 If you ignore it, the paste stays plain and counts as yours.
 To choose before pasting, use **⌘⌥V** (Ctrl+Alt+V) or right-click → *Paste as…*.
+For a shortcut that always pastes as one author, bind VS Code's `editor.action.pasteAs` with that option's kind, for example `"args": {"kind": "authorship.ai-claude"}` (VS Code 1.101 or later).
+The kind is `authorship.` followed by the author's name in lower case, with hyphens for spaces and punctuation.
 
 In LaTeX editors, clipboard shortcuts and authorship commands appear at the top of
 the right-click menu. VS Code retains its original Cut/Copy/Paste entries farther
@@ -253,6 +256,20 @@ Use it at document level, outside lists, boxes, floats and `multicols`.
 The table must fit on one page. Hidden mode and pdfLaTeX omit it entirely.
 The existing `\AuthorshipSummary` keeps its inline layout.
 
+The table labels can be set in the document's language, one key at a time:
+
+```latex
+\AuthorshipLabel{author}{Szerző}
+\AuthorshipLabel{characters}{Karakterek}
+\AuthorshipLabel{words}{Szavak}
+\AuthorshipLabel{total}{Összesen}
+```
+
+The other keys are `progress`, `unreviewed`, `reviewed`, `revised`, `changed` and
+`aitotal` for the review-progress table, and `legend`, `legendreviewed`,
+`legendrevised` and `legendchanged` for the review legend.
+[ADR-0022](docs/adr/0022-localised-summary-labels.md) lists their English defaults.
+
 ## Settings
 
 | Setting | Default | |
@@ -264,6 +281,7 @@ The existing `\AuthorshipSummary` keeps its inline layout.
 | `texAuthorship.markerOpacity` | `0.4` | How faded the marker lines are |
 | `texAuthorship.installLatexPackage` | `true` | Keep the LaTeX package installed and up to date in your personal TeX folder (also: *Authorship: Install LaTeX Package for All Documents*) |
 | `texAuthorship.draftRecipe` | `latexmk (lualatex)` | LaTeX Workshop recipe for the coloured draft |
+| `texAuthorship.verbatimEnvironments` | `[]` | Extra verbatim-like environments, defined in a class or package, where markers can't go |
 
 Adding a co-author:
 
@@ -280,12 +298,13 @@ Adding a co-author:
 - **Marking is per passage, not per character.** Edits you make inside an AI (e.g. Claude) passage stay attributed to that AI until you unmark it.
 Treat a marked passage as "AI-originated, possibly edited by me".
 - Markers sit on their own lines. Where a line break would add a space TeX didn't have before, the extension ends the line with `%`, so the PDF reads exactly as if you had pasted inline.
-- Markers can't go inside `verbatim`, `lstlisting`, `minted` and similar environments, where `%` isn't a comment.
+- Markers can't go inside `verbatim`, `lstlisting`, `minted` and similar environments, where `%` isn't a comment, or inside `\verb`, `\lstinline`, `\mintinline` and the URL of `\url` and `\href`.
+Environments the document defines with `\newminted`, `\lstnewenvironment`, `\DefineVerbatimEnvironment` or `\newtcblisting` count too; list ones defined in a class or package in `texAuthorship.verbatimEnvironments`.
 The extension refuses to put them there.
 - Unmatched or mismatched markers show up as warnings in the Problems panel.
 - In the PDF, LuaLaTeX reads each marker line before TeX discards the comment and tags every character in the passage with its author.
 Footnotes and floats keep their colour wherever they land. Running heads and page numbers stay black.
-- Text coloured explicitly (`\textcolor`) inside a marked passage keeps its own colour.
+- Text coloured explicitly (`\textcolor`) inside a marked passage keeps its own colour, also where it breaks across lines or pages.
 
 ## Related tools
 

@@ -26,6 +26,18 @@ Each run uses a temporary workspace, settings profile, extension directory and
 TEXMFHOME. Automatic LaTeX installation is disabled. It does not install into the
 normal editor profile or personal TeX tree. The runner prints its retained log path.
 
+Besides unmark, undo/redo, stale reviews, colour providers and highlighting, the suite
+runs the interactive flows with injected answers: the test replaces the quick pick,
+open dialog and message functions and sets the clipboard itself. Covered are normal
+paste, *Paste as…* as an author, as the owner and cancelled, *Mark Selection* with an
+author and cancelled, and the bibliography picker (search fields, a missing `.bib`, a
+duplicate key, choosing other files, reassigning and removing a source). A paste option
+is chosen without the mouse in two ways, and the exact output is checked: through the
+`editor.pasteAs.preferences` setting, and through `editor.action.pasteAs` with the
+option's kind. The second needs VS Code 1.101 or later, because 1.100 drops the requested
+kind before the paste arrives; on 1.100 the step is skipped and logged (#30). The
+paste-options button itself stays manual.
+
 Automated coverage: actual unmark and undo/redo commands; document-change events,
 stale-review diagnostics and review removal; document colour providers and colour
 presentations; theme changes and highlighting toggles. Theme smoke tests do not
@@ -53,7 +65,11 @@ citation-emphasis, natbib, hidden, pdfLaTeX and package-free variants. It also c
 stale warnings, review legends, footnotes, nested/included multi-page passages,
 floats and full-width-summary counts. Review progress counts must reconcile with the
 AI-origin words, keep a nested passage in its own state, and appear only with review
-metadata or the explicit `\AuthorshipReviewProgress` command. Comparisons stay within the same citation mode:
+metadata or the explicit `\AuthorshipReviewProgress` command. After only two runs the
+summary table must already show the final counts, so first-run placeholders stay out
+of the counts. Localised labels must replace every English label without changing the
+counts. Explicit `\textcolor` inside a passage must keep its colour across line and page
+breaks, in solid and gradient mode. Comparisons stay within the same citation mode:
 bold citation styling may legitimately change wrapping. These are semantic and
 geometry checks, not pixel-perfect visual snapshots or a journal word-count audit.
 Reviewer bars are checked in the left margin in the reviewer's colour (single for
