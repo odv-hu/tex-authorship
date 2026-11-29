@@ -14,6 +14,10 @@ Versions before 0.1.20 are listed on the
 - The placeholder that `\AuthorshipSummary` and `\AuthorshipReviewProgress` print on
   the first LuaLaTeX run no longer counts as your words, so the second run already
   shows correct numbers instead of the third.
+- A keyboard shortcut that runs VS Code's `editor.action.pasteAs` with the kind of an
+  authorship paste option, such as `authorship.ai-claude`, now pastes as that author.
+  Before, VS Code reported that no paste edit of that kind existed. This needs
+  VS Code 1.101 or later.
 
 ## [0.1.23] - 2026-11-08
 
