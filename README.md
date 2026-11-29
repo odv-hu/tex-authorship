@@ -61,7 +61,8 @@ Run *Authorship: Copy LaTeX Package into This Project* to include the two files 
 ```latex
 \IfFileExists{authorship.sty}{\usepackage{authorship}}{%
   \providecommand\AuthorshipOwner[1]{}\providecommand\AuthorshipColor[2]{}%
-  \providecommand\AuthorshipGradient[2]{}\providecommand\AuthorshipSummary{}}
+  \providecommand\AuthorshipGradient[2]{}\providecommand\AuthorshipSummary{}%
+  \providecommand\AuthorshipLabel[2]{}}
 ```
 
 ## Use
@@ -255,6 +256,20 @@ Use it at document level, outside lists, boxes, floats and `multicols`.
 The table must fit on one page. Hidden mode and pdfLaTeX omit it entirely.
 The existing `\AuthorshipSummary` keeps its inline layout.
 
+The table labels can be set in the document's language, one key at a time:
+
+```latex
+\AuthorshipLabel{author}{Szerző}
+\AuthorshipLabel{characters}{Karakterek}
+\AuthorshipLabel{words}{Szavak}
+\AuthorshipLabel{total}{Összesen}
+```
+
+The other keys are `progress`, `unreviewed`, `reviewed`, `revised`, `changed` and
+`aitotal` for the review-progress table, and `legend`, `legendreviewed`,
+`legendrevised` and `legendchanged` for the review legend.
+[ADR-0022](docs/adr/0022-localised-summary-labels.md) lists their English defaults.
+
 ## Settings
 
 | Setting | Default | |
@@ -289,7 +304,7 @@ The extension refuses to put them there.
 - Unmatched or mismatched markers show up as warnings in the Problems panel.
 - In the PDF, LuaLaTeX reads each marker line before TeX discards the comment and tags every character in the passage with its author.
 Footnotes and floats keep their colour wherever they land. Running heads and page numbers stay black.
-- Text coloured explicitly (`\textcolor`) inside a marked passage keeps its own colour.
+- Text coloured explicitly (`\textcolor`) inside a marked passage keeps its own colour, also where it breaks across lines or pages.
 
 ## Related tools
 

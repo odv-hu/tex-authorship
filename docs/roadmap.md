@@ -94,8 +94,7 @@ artifacts on failure, rather than depending on one-off local scripts.
 
 ### 4. LaTeX and document-discovery robustness
 
-- Address known PDF gaps: explicit `\textcolor` spanning line breaks and running heads
-  inside `multicols` (ADR-0005).
+- Address the known PDF gap of running heads inside `multicols` (ADR-0005).
 - Test and document narrow margins, two-column layouts and reviewer bars near other
   marginal content; keep unsupported layout cases explicit.
 - Harden bibliography/root discovery, cancellation and large-project behaviour. Make
@@ -139,11 +138,6 @@ follow the typeset numbering. Define how passages that cross a heading are split
 whether captions, floats and footnotes count toward the section they appear in, and
 how the unit level is chosen. Keep the output optional (a separate command or an
 option of the summary) and leave the existing totals unchanged.
-
-### Localised summary labels
-
-Configurable column headings, review-state labels and “Total”, for example
-*Szerző*, *Karakterek*, *Szavak*, *Összesen*.
 
 ### Disclosure helper
 
