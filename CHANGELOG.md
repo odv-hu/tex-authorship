@@ -9,6 +9,8 @@ Versions before 0.1.20 are listed on the
 
 ## [Unreleased]
 
+## [0.1.24] - 2026-12-02
+
 ### Added
 
 - `\AuthorshipLabel{key}{text}` sets the labels of the summary table, the review
@@ -102,7 +104,8 @@ Versions before 0.1.20 are listed on the
   appear beside the opening marker and on hover. Review bars in the PDF are
   unchanged.
 
-[Unreleased]: https://github.com/odv-hu/tex-authorship/compare/v0.1.23...HEAD
+[Unreleased]: https://github.com/odv-hu/tex-authorship/compare/v0.1.24...HEAD
+[0.1.24]: https://github.com/odv-hu/tex-authorship/compare/v0.1.23...v0.1.24
 [0.1.23]: https://github.com/odv-hu/tex-authorship/compare/v0.1.22...v0.1.23
 [0.1.22]: https://github.com/odv-hu/tex-authorship/compare/v0.1.21...v0.1.22
 [0.1.21]: https://github.com/odv-hu/tex-authorship/compare/v0.1.20...v0.1.21
