@@ -16,7 +16,7 @@ function stripAuthorship(text, footer = '', extraVerbatim = []) {
   const arity = {AuthorshipOwner:1, AuthorshipColor:2, AuthorshipGradient:2,
     AuthorshipCitationColor:1, AuthorshipSummary:0, AuthorshipSummaryFullWidth:0,
     AuthorshipReviewLegend:0, AuthorshipReviewProgress:0, AuthorshipSetSummary:1,
-    AuthorshipSetReviewProgress:1};
+    AuthorshipSetReviewProgress:1, AuthorshipVenues:0, AuthorshipVenueAlias:2};
   let i = 0, out = '';
   const fail = () => new Error('Unsupported or incomplete authorship syntax. No changes were made.');
   function skip() {
@@ -64,7 +64,7 @@ function stripAuthorship(text, footer = '', extraVerbatim = []) {
     if (i === 0 || text[i-1] === '\n') {
       const end = text.indexOf('\n',i), stop = end < 0 ? text.length : end;
       const line = text.slice(i,stop);
-      if (M.parseMarkerLine(line) || M.isSourceComment(line) || V.isReview(line)) {
+      if (M.parseMarkerLine(line) || M.isSourceComment(line) || V.isReview(line) || /^[ \t]*%[ \t]*authorship-target-journal:/.test(line)) {
         i = end < 0 ? stop : stop+1; continue;
       }
     }
@@ -143,7 +143,7 @@ function stripAuthorship(text, footer = '', extraVerbatim = []) {
       i = saved;
     }
     if (Object.hasOwn(arity,name)) {
-      if (name === 'AuthorshipSummaryFullWidth') optional();
+      if (name === 'AuthorshipSummaryFullWidth' || name === 'AuthorshipVenues') optional();
       for (let n = 0; n < arity[name]; n++) group();
       removeLineRemainder(); continue;
     }

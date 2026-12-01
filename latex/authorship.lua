@@ -174,7 +174,14 @@ local function rewrite_line(line)
     return nil
   end
   local close, prefix, label = line:match("^%s*%%%[(/?)([@&%*])([^%]]+)%]%s*$")
-  if not prefix then return nil end
+  if not prefix then
+    -- default target for \AuthorshipVenues (ADR-0023); the line stays an ordinary comment
+    if not M.venue_comment_target then
+      local target = line:match("^%s*%%%s*authorship%-target%-journal:%s*(.-)%s*$")
+      if target and target ~= "" then M.venue_comment_target = target end
+    end
+    return nil
+  end
   label = label:gsub("^%s+", ""):gsub("%s+$", "")
   local cs = close == "/" and "\\AuthorshipClose" or "\\AuthorshipOpen"
   -- hex keeps any character in the label safe from TeX; the final % swallows the line end,
@@ -606,6 +613,445 @@ function M.typeset_summary(full_width)
   tex.sprint((full_width and "\\end{tabular*}" or "\\end{tabular}") .. "\\endgroup")
   M.typeset_review_progress(full_width, false)
   M.typeset_review_legend()
+end
+
+----------------------------------------------------------------------
+-- cited-venue summary (ADR-0023): \AuthorshipVenues. Mirrors src/venues.js rule for rule;
+-- test/venues.test.js runs both on the same fixture and compares the tables.
+
+local V = {}
+local NO_VENUE = "No venue given"
+local RECENT_YEARS = 5
+local utf8_lower = unicode and unicode.utf8 and unicode.utf8.lower or string.lower
+
+-- BibTeX entries without executing TeX (src/bibliography.js parseBib).
+function V.parse_bib(text)
+  local entries, warnings, strings = {}, {}, {}
+  local i, n = 1, #text
+  local function ch(k) return text:sub(k, k) end
+  local function skip()
+    while i <= n do
+      local c = ch(i)
+      if c:match("%s") then i = i + 1
+      elseif c == "%" then while i <= n and ch(i) ~= "\n" do i = i + 1 end
+      else break end
+    end
+  end
+  local function value()
+    local result = ""
+    repeat
+      skip()
+      if ch(i) == "#" then i = i + 1; skip() end
+      local c = ch(i)
+      if c == "{" or c == '"' then
+        local quoted = c == '"'
+        i = i + 1
+        local depth, part, closed = quoted and 0 or 1, {}, false
+        while i <= n do
+          local d = ch(i); i = i + 1
+          if d == "\\" then part[#part + 1] = d .. ch(i); i = i + 1
+          elseif quoted and d == '"' and depth == 0 then closed = true; break
+          else
+            if d == "{" then depth = depth + 1 end
+            if d == "}" then depth = depth - 1; if not quoted and depth == 0 then closed = true; break end end
+            part[#part + 1] = d
+          end
+        end
+        if not closed then error("Unterminated field", 0) end
+        result = result .. table.concat(part)
+      else
+        local start = i
+        while i <= n and not ch(i):match("[%s,#})]") do i = i + 1 end
+        if i == start then error("Missing field value", 0) end
+        local word = text:sub(start, i - 1)
+        result = result .. (strings[word:lower()] or word)
+      end
+      skip()
+    until ch(i) ~= "#"
+    return result
+  end
+  while i <= n do
+    skip()
+    if ch(i) ~= "@" then i = i + 1 else
+      local start = i
+      i = i + 1
+      local kind = text:match("^%a+", i)
+      if kind then
+        i = i + #kind; skip()
+        local open = ch(i); i = i + 1
+        if open == "{" or open == "(" then
+          local close = open == "{" and "}" or ")"
+          kind = kind:lower()
+          local ok, err = pcall(function()
+            if kind == "comment" then
+              local depth = 1
+              while i <= n and depth > 0 do
+                local c = ch(i); i = i + 1
+                if c == "\\" then i = i + 1 elseif c == open then depth = depth + 1 elseif c == close then depth = depth - 1 end
+              end
+              return
+            end
+            if kind == "preamble" then
+              value(); skip(); if ch(i) == "," then i = i + 1 end; skip()
+              if ch(i) ~= close then error("Invalid preamble", 0) end
+              i = i + 1
+              return
+            end
+            skip()
+            local key = ""
+            if kind ~= "string" then
+              local begin = i
+              while i <= n and ch(i) ~= "," and ch(i) ~= close do i = i + 1 end
+              key = text:sub(begin, i - 1):match("^%s*(.-)%s*$")
+              if key == "" or key:find("%s") then error("Invalid entry key", 0) end
+              if ch(i) == "," then i = i + 1 end
+            end
+            local fields, closed = {}, false
+            while i <= n do
+              skip()
+              if ch(i) == close then i = i + 1; closed = true; break end
+              if ch(i) == "," then i = i + 1 else
+                local field = text:match("^[%w_%-]+", i)
+                if not field then error("Invalid field name", 0) end
+                i = i + #field; skip()
+                if ch(i) ~= "=" then error("Missing =", 0) end
+                i = i + 1
+                fields[field:lower()] = value()
+                skip()
+                if ch(i) ~= "," and ch(i) ~= close then error("Missing field separator", 0) end
+              end
+            end
+            if not closed then error("Unterminated entry", 0) end
+            if kind == "string" then for k, v in pairs(fields) do strings[k] = v end
+            else entries[#entries + 1] = { key = key, type = kind, fields = fields } end
+          end)
+          if not ok then
+            warnings[#warnings + 1] = tostring(err)
+            local nxt = text:find("\n@", start + 1, true)
+            i = nxt and nxt + 1 or n + 1
+          end
+        end
+      end
+    end
+  end
+  return entries, warnings
+end
+
+-- Display form: braces and TeX commands removed (src/bibliography.js display).
+local function display(s)
+  s = s:gsub("[{}]", "")
+  local out, i, n = {}, 1, #s
+  while i <= n do
+    local c = s:sub(i, i)
+    if c == "\\" then
+      i = i + 1
+      local letters = s:match("^%a+", i)
+      if letters then i = i + #letters
+      elseif i <= n then
+        local b = s:byte(i)
+        i = i + (b >= 0xF0 and 4 or b >= 0xE0 and 3 or b >= 0xC0 and 2 or 1)
+      end
+      while i <= n and s:sub(i, i):match("%s") do i = i + 1 end
+    else out[#out + 1] = c; i = i + 1 end
+  end
+  return (table.concat(out):gsub("%s+", " "):match("^%s*(.-)%s*$"))
+end
+
+function V.venue_name(s) return display((s:gsub("\\&", "&"):gsub("~", " "))) end
+
+function V.name_key(name)
+  local k = utf8_lower(V.venue_name(name)):gsub("&", " and "):gsub("[^a-z0-9\128-\255]+", " ")
+  k = k:match("^%s*(.-)%s*$")
+  return (k:gsub("^the ", ""))
+end
+
+local function issns(s)
+  local out = {}
+  for a, b in (s or ""):gmatch("(%d%d%d%d)%-?(%d%d%d[%dXx])") do out[#out + 1] = a .. "-" .. b:upper() end
+  return out
+end
+
+local function nonempty(s) return s ~= nil and s ~= "" end
+
+local function venue_of(f)
+  local journal = nonempty(f.journal) and f.journal or f.journaltitle
+  if nonempty(journal) and V.venue_name(journal) ~= "" then return "journal", V.venue_name(journal), issns(f.issn) end
+  if nonempty(f.booktitle) and V.venue_name(f.booktitle) ~= "" then return "proceedings", V.venue_name(f.booktitle), {} end
+  local other = nonempty(f.publisher) and f.publisher or nonempty(f.institution) and f.institution
+    or nonempty(f.organization) and f.organization or f.school or ""
+  return "other", V.venue_name(other), {}
+end
+
+local function year_of(f)
+  local y = (nonempty(f.year) and f.year or f.date or ""):match("%d%d%d%d")
+  return y and tonumber(y)
+end
+
+V.GROUPS = { "journal", "proceedings", "other" }
+
+-- cited: {keys = {...}, all = bool}; options: {target, aliases = {{alias, canonical}, ...}, year}
+function V.summarise(entries, cited, options)
+  options = options or {}
+  local current = options.year or tonumber(os.date("%Y"))
+  local aliases = {}
+  for _, a in ipairs(options.aliases or {}) do
+    if V.name_key(a[1]) ~= "" then aliases[V.name_key(a[1])] = V.venue_name(a[2]) end
+  end
+  local by_key, order, warnings = {}, {}, {}
+  for _, e in ipairs(entries) do
+    if by_key[e.key] then
+      if not warnings["dup:" .. e.key] then
+        warnings["dup:" .. e.key] = true
+        warnings[#warnings + 1] = "Duplicate key " .. e.key .. " in the bibliography; the first entry is used."
+      end
+    else by_key[e.key] = e; order[#order + 1] = e.key end
+  end
+  local keys = cited.keys
+  if cited.all then
+    keys = {}
+    local seen = {}
+    for _, k in ipairs(order) do keys[#keys + 1] = k; seen[k] = true end
+    for _, k in ipairs(cited.keys) do if not seen[k] then keys[#keys + 1] = k; seen[k] = true end end
+  end
+  local parent = {}
+  local function find(t)
+    if parent[t] == nil then parent[t] = t end
+    if parent[t] == t then return t end
+    local r = find(parent[t]); parent[t] = r; return r
+  end
+  local function union(a, b) local ra, rb = find(a), find(b); if ra ~= rb then parent[rb] = ra end end
+  local missing, items = {}, {}
+  for _, key in ipairs(keys) do
+    local e = by_key[key]
+    if not e then missing[#missing + 1] = key else
+      local group, name, ids = venue_of(e.fields)
+      local k, aliased = name ~= "" and V.name_key(name) or "", false
+      if name == "" then name = NO_VENUE end
+      if k ~= "" and aliases[k] then name = aliases[k]; k = V.name_key(name); aliased = true end
+      local token = "n:" .. group .. ":" .. k
+      find(token)
+      if group == "journal" then for _, id in ipairs(ids) do union(token, "i:" .. id) end end
+      items[#items + 1] = { name = name, aliased = aliased, group = group, token = token, issns = ids, year = year_of(e.fields) }
+    end
+  end
+  local total, journal_total = #items, 0
+  for _, it in ipairs(items) do if it.group == "journal" then journal_total = journal_total + 1 end end
+  local rows, row_order = {}, {}
+  for _, it in ipairs(items) do
+    local root = find(it.token)
+    local r = rows[root]
+    if not r then
+      r = { group = it.group, count = 0, recent = 0, forms = {}, form_order = {}, issns = {}, root = root }
+      rows[root] = r; row_order[#row_order + 1] = root
+    end
+    r.count = r.count + 1
+    if it.year then
+      r.latest = math.max(r.latest or it.year, it.year)
+      if it.year > current - RECENT_YEARS then r.recent = r.recent + 1 end
+    end
+    if it.aliased and not r.canonical then r.canonical = it.name end
+    if not r.forms[it.name] then r.forms[it.name] = 0; r.form_order[#r.form_order + 1] = it.name end
+    r.forms[it.name] = r.forms[it.name] + 1
+    for _, id in ipairs(it.issns) do r.issns[id] = true end
+  end
+  local target_root
+  if nonempty(options.target) then
+    local tk = V.name_key(options.target)
+    if aliases[tk] then tk = V.name_key(aliases[tk]) end
+    if parent["n:journal:" .. tk] then target_root = find("n:journal:" .. tk) end
+  end
+  local groups = { journal = {}, proceedings = {}, other = {} }
+  for _, root in ipairs(row_order) do
+    local r = rows[root]
+    local name = r.canonical
+    if not name then
+      local best = 0
+      for _, form in ipairs(r.form_order) do if r.forms[form] > best then best = r.forms[form]; name = form end end
+    end
+    local forms = {}
+    for _, form in ipairs(r.form_order) do if form ~= name then forms[#forms + 1] = form end end
+    table.insert(groups[r.group], {
+      group = r.group, name = name, count = r.count, latest = r.latest, recent = r.recent, forms = forms,
+      share = r.count / total, journal_share = r.group == "journal" and r.count / journal_total or nil,
+      target = root == target_root,
+    })
+  end
+  for _, g in ipairs(V.GROUPS) do
+    table.sort(groups[g], function(a, b)
+      if a.count ~= b.count then return a.count > b.count end
+      local na, nb = a.name == NO_VENUE, b.name == NO_VENUE
+      if na ~= nb then return nb end
+      local ka, kb = V.name_key(a.name), V.name_key(b.name)
+      if ka ~= kb then return ka < kb end
+      return a.name < b.name
+    end)
+  end
+  local target
+  if nonempty(options.target) then
+    for _, r in ipairs(groups.journal) do
+      if r.target then
+        local rank = 1
+        for _, o in ipairs(groups.journal) do if o.count > r.count then rank = rank + 1 end end
+        target = { name = r.name, count = r.count, rank = rank, of = #groups.journal, recent = r.recent, journal_share = r.journal_share }
+      end
+    end
+    target = target or { name = V.venue_name(options.target), count = 0, of = #groups.journal, recent = 0,
+      journal_share = journal_total > 0 and 0 or nil }
+  end
+  return { groups = groups, total = total, journal_total = journal_total, missing = missing, warnings = warnings,
+    target = target, year = current, recent_from = current - RECENT_YEARS + 1 }
+end
+
+-- Cited keys and bibliography files from a previous run: BibTeX/natbib .aux and biblatex .aux/.bcf.
+local function add_keys(state, list)
+  for key in (list .. ","):gmatch("([^,]*),") do
+    key = key:match("^%s*(.-)%s*$")
+    if key == "*" then state.all = true
+    elseif key ~= "" and not state.seen[key] then state.seen[key] = true; state.keys[#state.keys + 1] = key end
+  end
+end
+
+function V.read_aux(text, state, read_input)
+  for line in (text .. "\n"):gmatch("(.-)\r?\n") do
+    local list = line:match("^\\citation{(.*)}%s*$")
+    if list then add_keys(state, list) end
+    local abx = line:match("^\\abx@aux@cite{%d*}{(.*)}%s*$") or line:match("^\\abx@aux@cite{([^{}]*)}%s*$")
+    if abx then add_keys(state, abx) end
+    local data = line:match("^\\bibdata{(.*)}%s*$")
+    if data then
+      for name in (data .. ","):gmatch("([^,]*),") do
+        name = name:match("^%s*(.-)%s*$")
+        if name ~= "" then state.bibs[#state.bibs + 1] = name:match("%.bib$") and name or name .. ".bib" end
+      end
+    end
+    local sub = line:match("^\\@input{(.*)}%s*$")
+    if sub and read_input then read_input(sub) end
+  end
+  return state
+end
+
+function V.read_bcf(text, state)
+  for key in text:gmatch("<bcf:citekey[^>]*>%s*(.-)%s*</bcf:citekey>") do add_keys(state, key) end
+  for name in text:gmatch("<bcf:datasource[^>]*>%s*(.-)%s*</bcf:datasource>") do state.bibs[#state.bibs + 1] = name end
+  return state
+end
+
+M.venues = V
+local venue_state, venue_aliases = nil, {}
+
+local function read_file(name)
+  local f = io.open(name, "rb")
+  if not f then return nil end
+  local text = f:read("*a"); f:close()
+  return text
+end
+
+local function output_path(name)
+  local dir = os.getenv("TEXMF_OUTPUT_DIRECTORY")
+  if dir and dir ~= "" then
+    local p = dir .. "/" .. name
+    if lfs.isfile(p) then return p end
+  end
+  return name
+end
+
+-- At begindocument/before, before LaTeX overwrites the .aux file of the previous run.
+function M.collect_venues()
+  local ok, err = pcall(function()
+    local state = { keys = {}, seen = {}, bibs = {}, all = false, found = false }
+    local visited = {}
+    local function read_aux(name)
+      local path = output_path(name)
+      if visited[path] then return end
+      visited[path] = true
+      local text = read_file(path)
+      if not text then return end
+      state.found = true
+      V.read_aux(text, state, read_aux)
+    end
+    read_aux(tex.jobname .. ".aux")
+    local bcf = read_file(output_path(tex.jobname .. ".bcf"))
+    if bcf then state.found = true; V.read_bcf(bcf, state) end
+    venue_state = state
+  end)
+  if not ok then warn("cited venues: could not read the previous run (" .. tostring(err) .. ")") end
+end
+
+function M.venue_alias(alias, canonical) venue_aliases[#venue_aliases + 1] = { alias, canonical } end
+
+-- Venue output names package-internal @ macros: read it with LaTeX's @-letter catcodes.
+local function at(text)
+  local cct = luatexbase.registernumber("catcodetable@atletter")
+  if cct then tex.sprint(cct, text) else tex.sprint(text) end
+end
+
+local function venue_cell(text, bold)
+  at("\\authorship@venuecell{" .. (bold and "\\textbf{" or ""))
+  tex.sprint(-2, text)
+  at((bold and "}" or "") .. "}")
+end
+
+function M.typeset_venues(target)
+  if target == "" then target = M.venue_comment_target end
+  local state = venue_state
+  if not state or not state.found then
+    at(excluded("\\textit{(Cited venues appear after the next run.)}"))
+    return
+  end
+  local entries, missing_files, seen = {}, {}, {}
+  for _, name in ipairs(state.bibs) do
+    if not seen[name] then
+      seen[name] = true
+      local path = kpse.find_file(name, "bib") or (lfs.isfile(name) and name)
+      local text = path and read_file(path)
+      if text then
+        local list, problems = V.parse_bib(text)
+        for _, e in ipairs(list) do entries[#entries + 1] = e end
+        for _, p in ipairs(problems) do warn("cited venues: " .. name .. ": " .. p) end
+      else missing_files[#missing_files + 1] = name end
+    end
+  end
+  for _, name in ipairs(missing_files) do warn("cited venues: bibliography file " .. name .. " not found") end
+  local s = V.summarise(entries, state, { target = target, aliases = venue_aliases, year = tex.year })
+  for _, w in ipairs(s.warnings) do warn("cited venues: " .. w) end
+  if #s.missing > 0 then warn("cited venues: not in the bibliography: " .. table.concat(s.missing, ", ")) end
+  at("\\par\\begingroup\\attribute" .. attr .. "=" .. EXCLUDED .. "\\relax\\authorship@venuestart")
+  if s.target then
+    local t = s.target
+    at("\\authorship@venuetarget{")
+    tex.sprint(-2, t.name)
+    at(string.format("}{%s}{%d}{%s}{%d--%d}{%d}", t.rank and (t.rank .. "\\,/\\," .. t.of) or "--",
+      t.count, t.journal_share and pct(t.count, s.journal_total) or "--", s.recent_from, s.year, t.recent))
+  end
+  local titles = { journal = "journals", proceedings = "proceedings", other = "otherworks" }
+  for _, g in ipairs(V.GROUPS) do
+    local rows = s.groups[g]
+    if #rows > 0 then
+      local works = 0
+      for _, r in ipairs(rows) do works = works + r.count end
+      local journal = g == "journal"
+      at(string.format("\\authorship@venuegroup{%s}{%d}", label(titles[g]), works))
+      at(journal and "\\authorship@venuealignj" or "\\authorship@venuealign")
+      at("\\authorship@venuecell{\\textit{" .. label("venue") .. "}}&\\textit{" .. label("cited") .. "}&\\textit{" .. label("shareall") .. "}&")
+      if journal then at("\\textit{" .. label("sharejournal") .. "}&") end
+      at("\\textit{" .. label("latest") .. "}\\cr\\noalign{\\smallskip\\hrule\\smallskip}")
+      for _, r in ipairs(rows) do
+        if r.name == NO_VENUE then at("\\authorship@venuecell{" .. label("novenue") .. "}")
+        else venue_cell(r.name, r.target) end
+        at(string.format("&%d&%s&", r.count, pct(r.count, s.total)))
+        if journal then at(pct(r.count, s.journal_total) .. "&") end
+        at((r.latest and tostring(r.latest) or "--") .. "\\cr")
+      end
+      at("}")
+    end
+  end
+  if s.total == 0 then at("\\par\\noindent\\textit{" .. label("noentries") .. "}\\par") end
+  if #s.missing > 0 then
+    at("\\par\\smallskip\\noindent " .. label("missing") .. ": ")
+    tex.sprint(-2, table.concat(s.missing, ", "))
+    at("\\par")
+  end
+  at("\\endgroup\\par")
 end
 
 ----------------------------------------------------------------------

@@ -3,6 +3,7 @@
 const vscode = require('vscode');
 const path = require('path');
 const B = require('./bibliography');
+const V = require('./venues');
 
 /** Prefer unsaved editor buffers. @param {string} file */
 async function read(file) {
@@ -93,4 +94,44 @@ async function pickSource(doc, existing = null) {
     return picked.key;
   }
 }
-module.exports = {pickSource};
+/** Cited-venue report for the main document of `doc` (ADR-0023); undefined when cancelled.
+ * @param {vscode.TextDocument} doc
+ * @param {{targetJournal?: string, aliases?: Record<string,string>}} settings
+ */
+async function venueReport(doc, settings) {
+  const root = await chooseRoot(doc);
+  if (!root) {
+    if (root === undefined) vscode.window.showWarningMessage('Authorship: save the document as a .tex file inside a project to summarise its cited venues.');
+    return undefined;
+  }
+  const found = await B.discover(root, read);
+  /** @type {string[]} */ const warnings = [...found.warnings];
+  /** @type {string[]} */ const keys = [];
+  /** @type {Record<string,string>} */ const aliases = {...(settings.aliases || {})};
+  let all = false, scanned = 0;
+  /** @type {string | undefined} */ let commentTarget, commandTarget;
+  for (const file of found.visited) {
+    let raw;
+    try { raw = await read(file); } catch { continue; }
+    scanned++;
+    const clean = B.cleanTex(raw), cited = V.citedKeys(clean), cmd = V.venueCommands(clean);
+    for (const key of cited.keys) if (!keys.includes(key)) keys.push(key);
+    all ||= cited.all;
+    warnings.push(...cited.warnings.map(w => `${vscode.workspace.asRelativePath(file)}: ${w}`));
+    commentTarget ??= V.targetComment(raw);
+    commandTarget ??= cmd.target;
+    Object.assign(aliases, cmd.aliases);
+  }
+  /** @type {import('./bibliography').Entry[]} */ const entries = [];
+  for (const file of found.bibs) {
+    try { const result = B.parseBib(await read(file), file); entries.push(...result.entries); warnings.push(...result.warnings); }
+    catch { warnings.push(`Cannot read ${vscode.workspace.asRelativePath(file)} (missing, unreadable, or larger than 2 MB).`); }
+  }
+  if (!found.bibs.length) warnings.push('No \\bibliography or \\addbibresource declaration was found from the main document.');
+  // Same precedence as \AuthorshipVenues: its argument, then the comment, then the setting.
+  const target = commandTarget || commentTarget || settings.targetJournal?.trim() || undefined;
+  const summary = V.summarise(entries, {keys, all}, {target, aliases});
+  summary.warnings.push(...warnings);
+  return V.toMarkdown(summary, {root: vscode.workspace.asRelativePath(root), scanned});
+}
+module.exports = {pickSource, venueReport, chooseRoot, read};

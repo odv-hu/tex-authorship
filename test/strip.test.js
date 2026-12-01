@@ -49,3 +49,16 @@ test('malformed or unknown commands fail atomically and cleanup is idempotent', 
   const clean = strip('\\AuthorshipSummary\nHello');
   assert.equal(strip(clean),clean);
 });
+test('cited-venue commands and the target-journal comment are removed', () => {
+  const source = String.raw`\usepackage{authorship}
+% authorship-target-journal: Building and Environment
+\AuthorshipVenueAlias{J. Build. Eng.}{Journal of {Building} Engineering}
+% an ordinary comment stays
+\bibliography{refs}
+\AuthorshipVenues[Building and Environment]
+\AuthorshipVenues
+\end{document}
+`;
+  assert.equal(strip(source), '% an ordinary comment stays\n\\bibliography{refs}\n\\end{document}\n');
+  assert.throws(() => strip(String.raw`\AuthorshipVenueAlias{only one}`));
+});

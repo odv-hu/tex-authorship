@@ -27,3 +27,4 @@ Records are not edited after the fact; a changed decision gets a new record that
 | [0020](0020-release-notes-from-changelog.md) | Take release notes from a required CHANGELOG.md section | Accepted |
 | [0021](0021-review-progress-counts.md) | Review progress counts for AI-origin words | Proposed |
 | [0022](0022-localised-summary-labels.md) | Localised summary labels | Proposed |
+| [0023](0023-cited-venue-summary.md) | Cited-venue summary in the editor and the PDF | Accepted |

@@ -1,0 +1,17 @@
+% Fixture for the cited-venue summary (ADR-0023).
+\documentclass{article}
+\usepackage{natbib}
+\usepackage{authorship}
+% authorship-target-journal: Building and Environment
+\AuthorshipVenueAlias{J. Build. Eng.}{Journal of Building Engineering}
+\AuthorshipVenueAlias{ISO}{International Organization for Standardization}
+\begin{document}
+Standard and natbib citations \cite{a1,a2}, \citep[p.~3]{a3} and \citet{a4}.
+% \cite{uncited} is commented out and must not count.
+\input{chapters/one}
+\include{two}
+\nocite{t2}
+\bibliographystyle{plainnat}
+\bibliography{refs}
+\AuthorshipVenues[Building and Environment]
+\end{document}

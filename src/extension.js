@@ -543,6 +543,15 @@ async function cmdStats() {
     (review.length ? ` — AI review progress (source estimate, words): ${review.join(' · ')}` : ''));
 }
 
+async function cmdVenues() {
+  const doc = vscode.window.activeTextEditor?.document;
+  if (!doc || !isTex(doc)) { vscode.window.showInformationMessage('Authorship: open a LaTeX document to summarise its cited venues.'); return; }
+  const content = await R.venueReport(doc, {targetJournal: cfg().get('venues.targetJournal') || '', aliases: cfg().get('venues.aliases') || {}});
+  if (content === undefined) return;
+  const report = await vscode.workspace.openTextDocument({content, language: 'markdown'});
+  await vscode.window.showTextDocument(report, {viewColumn: vscode.ViewColumn.Beside, preview: false});
+}
+
 async function cmdToggle() {
   const on = cfg().get('highlight') !== false;
   await cfg().update('highlight', !on, vscode.ConfigurationTarget.Global);
@@ -713,6 +722,7 @@ function activate(context) {
     vscode.commands.registerCommand('texAuthorship.revised', () => cmdReview('revised')),
     vscode.commands.registerCommand('texAuthorship.clearReview', () => cmdReview('remove')),
     vscode.commands.registerCommand('texAuthorship.showStats', cmdStats),
+    vscode.commands.registerCommand('texAuthorship.summariseVenues', cmdVenues),
     vscode.commands.registerCommand('texAuthorship.toggleHighlight', cmdToggle),
     vscode.commands.registerCommand('texAuthorship.copyLatexPackage', () => cmdCopyPackage(context)),
     vscode.commands.registerCommand('texAuthorship.installLatexPackage', () => installLatexPackage(context, true)),

@@ -202,4 +202,45 @@ for cls,opts in [('article','twocolumn'),('elsarticle','preprint'),('report','tw
   x0,x1=min(c['x0'] for c in header[0]),max(c['x1'] for c in header[0])
   assert abs((x1-x0)-width)<1,(name,x0,x1,width)
   if opts=='twocolumn': assert i>0 and abs(x0-left_margin(name))<0.5,(name,i,x0)   # fresh page, full width from the left margin
+# Cited-venue table (ADR-0023) on the BibTeX fixture shared with test/venues.test.js: same
+# numbers as the editor, first-run placeholder, attribution counts unchanged, nothing under
+# hide or pdfLaTeX, and a long two-column list breaks across pages without overfull boxes.
+if not shutil.which('bibtex'): raise SystemExit('Required tool missing: bibtex')
+vdir=out/'venues';shutil.copytree(root/'test/venues',vdir)
+for n in ['authorship.sty','authorship.lua']:shutil.copyfile(root/'latex'/n,vdir/n)
+vmain=(vdir/'main.tex').read_text()
+def vrun(name,text,engine='lualatex',first=None):
+ (vdir/(name+'.tex')).write_text(text)
+ for i,step in enumerate([engine,'bibtex',engine,engine]):
+  cmd=[step,name] if step=='bibtex' else [step,'-interaction=nonstopmode','-halt-on-error',name+'.tex']
+  p=subprocess.run(cmd,cwd=vdir,env=env,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,timeout=120)
+  (vdir/(name+'-build-%d.txt'%i)).write_bytes(p.stdout)
+  if p.returncode and step!='bibtex':raise RuntimeError(p.stdout.decode()[-4000:])
+  if i==0 and first: first(name)
+ log=(vdir/(name+'.log')).read_text();assert 'Overfull' not in log,name
+ counts=re.findall(r'\\AuthorshipSetSummary\{([^}]+)\}',(vdir/(name+'.aux')).read_text())
+ with pdfplumber.open(vdir/(name+'.pdf')) as pdf: lines=[l for pg in pdf.pages for l in (pg.extract_text() or '').split('\n')]
+ return counts,lines,log
+def placeholder(name):
+ with pdfplumber.open(vdir/(name+'.pdf')) as pdf: assert 'Cited venues appear after the next run' in ''.join(pg.extract_text() or '' for pg in pdf.pages),name
+counts,lines,log=vrun('venues',vmain,first=placeholder)
+def row(start): return [l for l in lines if l.startswith(start)]
+assert row('Building and Environment 4 28.6') and '50.0' in row('Building and Environment 4')[0] and row('Building and Environment 4')[0].endswith('2024'),row('Building and Environment')
+for expected in ['Journals (8)','Proceedings and chapters (2)','Books, standards and other (4)','Energy and Buildings 2 14.3','Journal of Building Engineering 2 14.3',
+                 'Proceedings of Building Simulation 2023 2 14.3','International Organization for Standardization 2 14.3','Springer 1 7.1','No venue given 1 7.1','Not in the bibliography: ghost']:
+ assert row(expected),expected
+assert any(l.startswith('Rank among cited journals') and '1' in l and '3' in l for l in lines),lines
+assert 'cited venues: not in the bibliography: ghost' in log
+without=vrun('venues-without',vmain.replace(r'\AuthorshipVenues[Building and Environment]',''))
+assert counts and counts==without[0],(counts,without[0])
+for name,engine,text in [('venues-hide','lualatex',vmain.replace(r'\usepackage{authorship}',r'\usepackage[hide]{authorship}')),('venues-pdf','pdflatex',vmain)]:
+ assert not any('Cited venues' in l or 'Journals (' in l for l in vrun(name,text,engine)[1]),name
+with open(vdir/'long.bib','w') as f:
+ for i in range(160): f.write('@article{k%d, author={A. B}, title={T}, journal={Journal of Very Long Name Number %d on Building Physics and Energy Systems}, year=%d}\n'%(i,i%120,2000+i%27))
+_,lines,_=vrun('venues-long','\n'.join([r'\documentclass[twocolumn]{article}',r'\usepackage{authorship}',r'\begin{document}','Text \\nocite{*}.',r'\bibliographystyle{plain}',r'\bibliography{long}',
+ r'\AuthorshipVenues[Journal of Very Long Name Number 3 on Building Physics and Energy Systems]',r'\end{document}','']))
+joined=' '.join(lines)   # two-column extraction merges lines across columns
+assert 'Journals (160)' in joined and joined.count('Journal of Very')>=121,lines[-20:]   # 120 rows plus the target
+subprocess.run(['pdftoppm','-scale-to','1100','-singlefile','-f','3','-png',str(vdir/'venues.pdf'),str(out/'venues')],check=True,stdout=subprocess.DEVNULL,stderr=subprocess.PIPE)
+print('Cited venues: editor numbers, placeholder, unchanged counts, hide/pdfLaTeX silent, long two-column list.',flush=True)
 print('Two-column article, elsarticle and two-sided report: geometry, counts and full-width summary width; all PDF checks passed.')
