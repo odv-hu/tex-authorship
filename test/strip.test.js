@@ -62,3 +62,10 @@ test('cited-venue commands and the target-journal comment are removed', () => {
   assert.equal(strip(source), '% an ordinary comment stays\n\\bibliography{refs}\n\\end{document}\n');
   assert.throws(() => strip(String.raw`\AuthorshipVenueAlias{only one}`));
 });
+test('summary labels are removed, including accents and nested braces', () => {
+  assert.equal(strip(String.raw`\usepackage{authorship}
+\AuthorshipLabel{total}{Összesen}
+\AuthorshipLabel{author}{Szerz{\H o}}
+Text`), 'Text');
+  assert.throws(() => strip(String.raw`\AuthorshipLabel{total}`));
+});

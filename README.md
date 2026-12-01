@@ -186,8 +186,8 @@ The two marker lines are removed and the text stays as it is.
 build the main document with LuaLaTeX until its counts are current. Run
 *Authorship: Remove Authorship from This Document* from the Command Palette.
 It removes passage markers, source/review metadata, `authorship` package loading,
-owner/colour settings, both summary commands, the review legend and the cited-venue
-commands and target-journal comment in one
+owner/colour settings, summary labels, both summary commands, the review legend and
+the cited-venue commands and target-journal comment in one
 undoable edit. Other packages, passage text, citations and `%` spacing joins stay.
 
 For a main document, it adds a plain **Document counts** table immediately before

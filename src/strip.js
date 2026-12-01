@@ -16,7 +16,7 @@ function stripAuthorship(text, footer = '', extraVerbatim = []) {
   const arity = {AuthorshipOwner:1, AuthorshipColor:2, AuthorshipGradient:2,
     AuthorshipCitationColor:1, AuthorshipSummary:0, AuthorshipSummaryFullWidth:0,
     AuthorshipReviewLegend:0, AuthorshipReviewProgress:0, AuthorshipSetSummary:1,
-    AuthorshipSetReviewProgress:1, AuthorshipVenues:0, AuthorshipVenueAlias:2};
+    AuthorshipSetReviewProgress:1, AuthorshipVenues:0, AuthorshipVenueAlias:2, AuthorshipLabel:2};
   let i = 0, out = '';
   const fail = () => new Error('Unsupported or incomplete authorship syntax. No changes were made.');
   function skip() {
