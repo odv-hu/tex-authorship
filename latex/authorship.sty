@@ -13,7 +13,7 @@
 %%
 %% MIT licence, https://github.com/odv-hu/tex-authorship
 \NeedsTeXFormat{LaTeX2e}[2020/10/01]
-\ProvidesPackage{authorship}[2026/11/08 v0.1.23 Colour text by author from comment markers]
+\ProvidesPackage{authorship}[2026/12/02 v0.1.24 Colour text by author from comment markers]
 
 \newif\ifauthorship@show     \authorship@showtrue
 \newif\ifauthorship@gradient \authorship@gradientfalse
@@ -35,6 +35,8 @@
 \providecommand\AuthorshipColor[2]{}
 \providecommand\AuthorshipGradient[2]{}
 \providecommand\AuthorshipCitationColor[1]{}
+\providecommand\AuthorshipVenues[1][]{}
+\providecommand\AuthorshipVenueAlias[2]{}
 % Summary labels (ADR-0022): \AuthorshipLabel{total}{Összesen}. Unknown keys warn.
 \def\authorship@label@author{Author}
 \def\authorship@label@characters{Characters}
@@ -50,6 +52,24 @@
 \def\authorship@label@legendreviewed{Reviewed (single bar)}
 \def\authorship@label@legendrevised{Revised (double bar)}
 \def\authorship@label@legendchanged{Changed since review (short bar)}
+% Cited-venue table (ADR-0023)
+\def\authorship@label@venues{Cited venues}
+\def\authorship@label@venue{Venue}
+\def\authorship@label@cited{Cited}
+\def\authorship@label@shareall{\% all}
+\def\authorship@label@sharejournal{\% journals}
+\def\authorship@label@latest{Latest}
+\def\authorship@label@journals{Journals}
+\def\authorship@label@proceedings{Proceedings and chapters}
+\def\authorship@label@otherworks{Books, standards and other}
+\def\authorship@label@novenue{No venue given}
+\def\authorship@label@noentries{No cited entries were found in the bibliography.}
+\def\authorship@label@missing{Not in the bibliography}
+\def\authorship@label@target{Target journal}
+\def\authorship@label@targetrank{Rank among cited journals}
+\def\authorship@label@targetcited{Cited works}
+\def\authorship@label@ofjournals{of journal articles}
+\def\authorship@label@targetrecent{Cited works from}
 \newcommand\AuthorshipLabel[2]{%
   \@ifundefined{authorship@label@#1}%
     {\PackageWarning{authorship}{Unknown summary label '#1' ignored}}%
@@ -172,6 +192,55 @@
   \pdfextension colorstack 0 push {#2 rg #2 RG}%
   \vrule width #1\AuthorshipSwatchSize height \AuthorshipSwatchSize depth 0pt
   \pdfextension colorstack 0 pop\relax}
+% Cited-venue summary (ADR-0023): counts per journal, proceedings and publisher of the
+% works cited in the previous run (.aux, or biblatex's .bcf). Left out of attribution counts.
+\AddToHook{begindocument/before}{\directlua{authorship.collect_venues()}}
+\renewcommand\AuthorshipVenues[1][]{%
+  \directlua{authorship.typeset_venues("\luaescapestring{\detokenize{#1}}")}}
+\renewcommand\AuthorshipVenueAlias[2]{%
+  \directlua{authorship.venue_alias("\luaescapestring{\detokenize{#1}}", "\luaescapestring{\detokenize{#2}}")}}
+\newdimen\authorship@venuew
+\def\authorship@venuestart{\normalfont\small\addvspace{\medskipamount}%
+  \ifx\authorship@label@venues\@empty\else
+    \noindent{\itshape\authorship@label@venues\par}\nobreak\smallskip
+  \fi}
+% #1 name, #2 rank, #3 count, #4 share of journal articles, #5 years, #6 recent count
+\def\authorship@venuewidest#1{\setbox0\hbox{#1}\ifdim\wd0>\authorship@venuew \authorship@venuew=\wd0 \fi}
+\def\authorship@venuetarget#1#2#3#4#5#6{%
+  \authorship@venuew=0pt
+  \authorship@venuewidest\authorship@label@target
+  \authorship@venuewidest\authorship@label@targetrank
+  \authorship@venuewidest\authorship@label@targetcited
+  \authorship@venuewidest{\authorship@label@targetrecent\ #5}%
+  \authorship@venuew=\dimexpr\linewidth-\authorship@venuew-1em\relax
+  \ifdim\authorship@venuew<.3\linewidth \authorship@venuew=.3\linewidth\fi
+  \noindent\begin{tabular}{@{}l@{\hspace{1em}}l@{}}
+    \authorship@label@target & \authorship@venueval{\textbf{#1}}\\
+    \authorship@label@targetrank & \authorship@venueval{#2}\\
+    \authorship@label@targetcited & \authorship@venueval{#3 (#4 \authorship@label@ofjournals)}\\
+    \authorship@label@targetrecent\ #5 & \authorship@venueval{#6}
+  \end{tabular}\par}
+\def\authorship@venueval#1{\parbox[t]{\authorship@venuew}{\raggedright#1}}
+\def\authorship@venuegroup#1#2{\par\medskip\noindent\textbf{#1} (#2)\par\nobreak\smallskip}
+% The table is a plain \halign, so long lists break across pages. The venue column gets
+% the width the number columns leave over.
+\def\authorship@venuemeasure#1#2{%
+  \setbox0\hbox{\itshape#1}\setbox2\hbox{#2}%
+  \advance\authorship@venuew-\ifdim\wd0>\wd2 \wd0\else\wd2\fi
+  \advance\authorship@venuew-1em\relax}
+\def\authorship@venueopen{%
+  \authorship@venuemeasure{\authorship@label@cited}{0000}%
+  \authorship@venuemeasure{\authorship@label@shareall}{100.0\,\%}%
+  \authorship@venuemeasure{\authorship@label@latest}{0000}%
+  \ifdim\authorship@venuew<.3\linewidth \authorship@venuew=.3\linewidth\fi
+  \tabskip=0pt\relax}
+\def\authorship@venuealign{\authorship@venuew=\linewidth\authorship@venueopen
+  \halign to\linewidth\bgroup##\tabskip=1em plus 1fil&\hfil##\tabskip=1em&\hfil##&\hfil##\tabskip=0pt\cr}
+\def\authorship@venuealignj{\authorship@venuew=\linewidth
+  \authorship@venuemeasure{\authorship@label@sharejournal}{100.0\,\%}\authorship@venueopen
+  \halign to\linewidth\bgroup##\tabskip=1em plus 1fil&\hfil##\tabskip=1em&\hfil##&\hfil##&\hfil##\tabskip=0pt\cr}
+\def\authorship@venuecell#1{\vtop{\hsize\authorship@venuew\raggedright\noindent\strut#1\strut\par}}
+
 \AddToHook{enddocument/afterlastpage}{\directlua{authorship.finish()}}
 
 \endinput

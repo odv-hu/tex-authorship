@@ -2,7 +2,7 @@
   "name": "tex-authorship",
   "displayName": "TeX Authorship",
   "description": "Authorship tracking for LaTeX: mark pasted text as AI, reference or co-author with comment markers, see it tinted in the editor and coloured in a LuaLaTeX draft PDF. Inspired by iA Writer's Authorship.",
-  "version": "0.1.23",
+  "version": "0.1.24",
   "publisher": "odv-hu",
   "license": "MIT",
   "repository": {
@@ -48,6 +48,11 @@
       {
         "command": "texAuthorship.showStats",
         "title": "Show Authorship Statistics",
+        "category": "Authorship"
+      },
+      {
+        "command": "texAuthorship.summariseVenues",
+        "title": "Summarise Cited Venues",
         "category": "Authorship"
       },
       {
@@ -244,6 +249,17 @@
           "type": "string",
           "default": "Mine",
           "description": "Name for your own (unmarked) text in the status bar and paste menu. An \\AuthorshipOwner{...} line in your .tex files takes precedence."
+        },
+        "texAuthorship.venues.targetJournal": {
+          "type": "string",
+          "default": "",
+          "description": "Target journal for Summarise Cited Venues: its row is highlighted with its rank and recent count. A % authorship-target-journal: <name> comment or \\AuthorshipVenues[<name>] in the document takes precedence."
+        },
+        "texAuthorship.venues.aliases": {
+          "type": "object",
+          "additionalProperties": {"type": "string"},
+          "default": {},
+          "markdownDescription": "Venue names to merge in Summarise Cited Venues, as `\"alias\": \"canonical name\"`, for example `\"J. Build. Eng.\": \"Journal of Building Engineering\"`. `\\AuthorshipVenueAlias{alias}{canonical}` lines in the document are added to these."
         },
         "texAuthorship.verbatimEnvironments": {
           "type": "array",

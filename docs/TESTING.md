@@ -44,6 +44,18 @@ presentations; theme changes and highlighting toggles. Theme smoke tests do not
 establish visual readability. Interactive pickers and clipboard flows still need
 manual coverage; mocked command tests remain useful alongside this suite.
 
+## Cited-venue summary
+
+`test/venues.test.js` covers the citation scan, name normalisation, aliases, ISSN
+merging, the target journal and the editor report (through a mocked VS Code API) on the
+fixture project in `test/venues/`. When `texlua` is installed, it also runs the venue code
+of `latex/authorship.lua` through `test/venues-driver.lua` and checks that it gives the
+same table as `src/venues.js`, and that it reads keys and bibliographies from BibTeX and
+biblatex `.aux`/`.bcf` files (synthetic ones; no biblatex document is compiled). The PDF
+runner compiles the fixture with BibTeX and checks the printed table, the first-run
+placeholder, unchanged attribution counts, `hide`/pdfLaTeX output and a long
+two-column list.
+
 ## PDF regression runner
 
 Install LuaLaTeX, pdfLaTeX, the publisher classes (`texlive-publishers` on Debian and

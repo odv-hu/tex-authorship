@@ -3,7 +3,7 @@
 const path = require('path');
 const M = require('./markers');
 
-/** @typedef {{key: string, author: string, year: string, title: string, file: string, line: number}} Entry */
+/** @typedef {{key: string, author: string, year: string, title: string, file: string, line: number, type?: string, fields?: Record<string,string>}} Entry */
 /** Parse BibTeX values without executing TeX. @param {string} text @param {string} [file] */
 function parseBib(text, file = '') {
   /** @type {Entry[]} */ const entries = [];
@@ -88,7 +88,12 @@ function parseBib(text, file = '') {
       }
       if (!closed) throw new Error('Unterminated entry');
       if (kind === 'string') for (const [k,v] of Object.entries(fields)) strings.set(k,v);
-      else entries.push({key, author: display(fields.author || fields.editor || ''), year: display(fields.year || fields.date || ''), title: display(fields.title || ''), file, line: text.slice(0,start).split('\n').length});
+      else {
+        const entry = {key, author: display(fields.author || fields.editor || ''), year: display(fields.year || fields.date || ''), title: display(fields.title || ''), file, line: text.slice(0,start).split('\n').length};
+        // Non-enumerable: keeps the picker's entry shape while venue summaries can read every resolved field.
+        Object.defineProperties(entry, {type: {value: kind}, fields: {value: fields}});
+        entries.push(entry);
+      }
     } catch (e) {
       warnings.push(`${file}:${text.slice(0,start).split('\n').length}: ${e instanceof Error ? e.message : e}`);
       const next = text.indexOf('\n@', start + 1); i = next < 0 ? text.length : next + 1;
@@ -100,16 +105,22 @@ function parseBib(text, file = '') {
 function display(s) { return s.replace(/[{}]/g, '').replace(/\\(?:[A-Za-z]+|.)\s*/g, '').replace(/\s+/g, ' ').trim(); }
 
 /** @param {string} text */
-function texInfo(text) {
+/** Source with comments and verbatim material removed; line count is preserved. @param {string} text */
+function cleanTex(text) {
   const lines = text.split(/\r?\n/);
   let verbatim = '';
-  const clean = lines.map(line => {
+  return lines.map(line => {
     const stripped = M.stripComment(line);
     if (verbatim) { if (stripped.includes('\\end{' + verbatim + '}')) verbatim = ''; return ''; }
     const start = /\\begin\{(verbatim\*?|Verbatim\*?|lstlisting\*?|minted\*?|comment|alltt|filecontents\*?)\}/.exec(stripped);
     if (start) { if (!stripped.includes('\\end{' + start[1] + '}')) verbatim = start[1]; return stripped.slice(0,start.index); }
     return stripped.replace(/\\verb\*?([^\w\s])[^\n]*?\1/g,'');
   }).join('\n');
+}
+
+/** @param {string} text */
+function texInfo(text) {
+  const clean = cleanTex(text);
   const root = /^\s*%\s*!\s*TeX\s+root\s*=\s*(.+?)\s*$/im.exec(text)?.[1];
   /** @type {string[]} */ const includes = [], bibs = [], warnings = [];
   const re = /\\(input|include|bibliography|addbibresource)\s*(?:\[[^\]]*\]\s*)?\{([^{}]*)\}/g;
@@ -154,4 +165,4 @@ function duplicateKeys(entries) {
   for (const e of entries) { if (seen.has(e.key)) duplicates.add(e.key); seen.add(e.key); }
   return duplicates;
 }
-module.exports = {parseBib, texInfo, discover, duplicateKeys};
+module.exports = {parseBib, texInfo, cleanTex, discover, duplicateKeys, display};

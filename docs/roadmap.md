@@ -112,6 +112,14 @@ AI-origin words split into unreviewed, reviewed, revised and changed-since-revie
 states, as a source estimate in the editor and as typeset counts in the PDF summary.
 Optional per-reviewer breakdowns can follow.
 
+### Cited-venue summary
+
+Implemented for the next release ([ADR-0023](adr/0023-cited-venue-summary.md)):
+*Summarise Cited Venues* in the editor and `\AuthorshipVenues` in the PDF count the
+journals, proceedings and publishers of the cited works, with an optional target
+journal and name aliases. Possible follow-ups: offline ISSN/abbreviation lists, or
+Crossref lookups, which the first version leaves out on purpose.
+
 ### Project-wide counts
 
 Aggregate files reachable from a selected main document instead of reporting only

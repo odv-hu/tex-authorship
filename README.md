@@ -151,6 +151,34 @@ same split as a source estimate for the current file. The two differ slightly by
 design: citation labels and footnote marks exist only in the PDF. See
 [ADR-0021](docs/adr/0021-review-progress-counts.md).
 
+**Cited venues.** Before submitting, check how often you cite the target journal.
+*Authorship: Summarise Cited Venues* (Command Palette) opens a table beside the
+document: each journal, proceedings and publisher your cited works appeared in, with
+the number of works, their share of all cited works and of journal articles, and the
+latest year. It reads the main document and its `\input`/`\include` files, including
+unsaved changes, and counts only entries that are cited (`\cite`, natbib and biblatex
+citation commands, `\nocite`; `\nocite{*}` counts all). Cited keys missing from the
+bibliography are listed as warnings.
+
+```latex
+% authorship-target-journal: Building and Environment
+\AuthorshipVenueAlias{Build. Environ.}{Building and Environment}
+```
+
+The target journal's row is highlighted, with its rank among cited journals and its
+count from the last five years. You can also set it in `texAuthorship.venues.targetJournal`.
+Names match regardless of case, punctuation, `&`/"and" and a leading "The", and
+journals with the same ISSN are merged. Abbreviations can't be resolved offline. They
+stay separate rows until an alias merges them, in the document as above or in
+`texAuthorship.venues.aliases`.
+
+In the LuaLaTeX PDF, `\AuthorshipVenues[Building and Environment]` after the references
+prints the same table from the citations of the previous run (`.aux`, or `.bcf` with
+biblatex). It needs a second run, prints nothing under pdfLaTeX or `hide`, and never
+counts towards authorship. The table reports counts only, not whether a journal is a
+good fit. Its labels can be translated with `\AuthorshipLabel`. See
+[ADR-0023](docs/adr/0023-cited-venue-summary.md).
+
 **Making a passage yours.** Once you've rewritten a Claude passage enough, put the cursor inside it, right-click → *Unmark Passage*.
 The two marker lines are removed and the text stays as it is.
 
@@ -158,7 +186,8 @@ The two marker lines are removed and the text stays as it is.
 build the main document with LuaLaTeX until its counts are current. Run
 *Authorship: Remove Authorship from This Document* from the Command Palette.
 It removes passage markers, source/review metadata, `authorship` package loading,
-owner/colour settings, both summary commands and the review legend in one
+owner/colour settings, summary labels, both summary commands, the review legend and
+the cited-venue commands and target-journal comment in one
 undoable edit. Other packages, passage text, citations and `%` spacing joins stay.
 
 For a main document, it adds a plain **Document counts** table immediately before
@@ -282,6 +311,8 @@ The other keys are `progress`, `unreviewed`, `reviewed`, `revised`, `changed` an
 | `texAuthorship.installLatexPackage` | `true` | Keep the LaTeX package installed and up to date in your personal TeX folder (also: *Authorship: Install LaTeX Package for All Documents*) |
 | `texAuthorship.draftRecipe` | `latexmk (lualatex)` | LaTeX Workshop recipe for the coloured draft |
 | `texAuthorship.verbatimEnvironments` | `[]` | Extra verbatim-like environments, defined in a class or package, where markers can't go |
+| `texAuthorship.venues.targetJournal` | `""` | Target journal for *Summarise Cited Venues*, when the document names none |
+| `texAuthorship.venues.aliases` | `{}` | Venue names to merge, as `"alias": "canonical name"` |
 
 Adding a co-author:
 
